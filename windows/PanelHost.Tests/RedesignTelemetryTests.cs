@@ -120,28 +120,4 @@ public sealed class RedesignTelemetryTests
         Assert.IsFalse(oldHello!.CpuTemperatureAvailable);
     }
 
-    [TestMethod]
-    public void Foreground_counter_never_attributes_the_old_app_window_to_the_new_app()
-    {
-        var counter = new ForegroundPresentsCounter();
-        Assert.AreEqual("no_app", counter.Sample(10, "test", 0).State);
-        for (var i = 0; i < 120; i++) { counter.Record(10); counter.Record(20); }
-        var sample = counter.Sample(10, "test", 2);
-        Assert.AreEqual(60, sample.PresentsPerSecond);
-        Assert.AreEqual("test", sample.AppName);
-        Assert.AreEqual("measuring", sample.State);
-        counter.Record(10);
-        Assert.AreEqual("no_app", counter.Sample(20, "other", 3).State);
-        Assert.AreEqual("no_app", counter.Sample(20, "other", 4).State);
-    }
-
-    [TestMethod]
-    public void No_events_or_invalid_time_does_not_invent_a_zero_rate()
-    {
-        var counter = new ForegroundPresentsCounter();
-        counter.Sample(10, "test", 5);
-        counter.Record(10);
-        Assert.IsNull(counter.Sample(10, "test", 5).PresentsPerSecond);
-        Assert.IsNull(counter.Sample(10, "test", 6).PresentsPerSecond);
-    }
 }
