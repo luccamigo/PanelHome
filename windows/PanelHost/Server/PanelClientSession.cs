@@ -52,6 +52,9 @@ internal sealed class PanelClientSession
     /// </summary>
     private StreamDeckSnapshot _streamDeckSnapshot = StreamDeckSnapshot.Empty;
 
+    /// <summary>Names this tablet session for the per-session limits on script buttons.</summary>
+    private readonly string _streamDeckSessionKey = Guid.NewGuid().ToString("N");
+
     public PanelClientSession(
         ITelemetryService telemetryService,
         IMediaService mediaService,
@@ -885,7 +888,8 @@ internal sealed class PanelClientSession
         var result = await _streamDeckService.InvokeAsync(
             snapshot,
             buttonId,
-            cancellationToken);
+            cancellationToken,
+            _streamDeckSessionKey);
         await connection.WriteAsync(
             StreamDeckProtocolMapper.CreateResult(buttonId, result),
             cancellationToken);

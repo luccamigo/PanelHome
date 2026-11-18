@@ -387,6 +387,9 @@
   <data name="ActionKindVolumeCommand" xml:space="preserve"><value>Comando de volume</value></data>
   <data name="ActionKindPanelMode" xml:space="preserve"><value>Modo do painel</value></data>
   <data name="ActionKindUnknown" xml:space="preserve"><value>Desconhecida</value></data>
+  <data name="ActionKindStopScripts" xml:space="preserve"><value>Encerrar scripts em execução</value></data>
+  <data name="ActionKeepRunningSuffix" xml:space="preserve"><value> · ⟳ fica rodando</value></data>
+  <data name="ButtonEditorStopScriptsNotice" xml:space="preserve"><value>Ao tocar neste botão, o PC encerra os scripts que os botões iniciaram e ainda estão em execução (e tudo o que eles abriram, exceto o que foi deixado rodando em segundo plano por scripts que já terminaram).</value></data>
   <data name="ActionUnknownFormat" xml:space="preserve"><value>Ação desconhecida ({0})</value></data>
   <data name="ActionApplicationNotConfigured" xml:space="preserve"><value>Aplicativo não configurado</value></data>
   <data name="ActionUrlNotConfigured" xml:space="preserve"><value>URL não configurada</value></data>

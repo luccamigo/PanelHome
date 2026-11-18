@@ -25,6 +25,12 @@ public static class StreamDeckErrorCodes
     /// <summary>The button's script is still running from an earlier tap.</summary>
     public const string AlreadyRunning = "already_running";
 
+    /// <summary>A script button was tapped again too soon, or the session taps script buttons too fast.</summary>
+    public const string RateLimited = "rate_limited";
+
+    /// <summary>Too many scripts are running at once on this PC.</summary>
+    public const string Busy = "busy";
+
     /// <summary>A script started and ended with a non-zero exit code.</summary>
     public const string ScriptFailed = "script_failed";
 

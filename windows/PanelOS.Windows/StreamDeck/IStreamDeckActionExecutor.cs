@@ -50,4 +50,14 @@ public interface IStreamDeckActionExecutor
     Task<StreamDeckActionResult> ExecuteButtonAsync(
         StreamDeckButton button,
         CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Same, naming who asked (a tablet session) so per-session limits can apply. Implementations that have no
+    /// such limits ignore the key.
+    /// </summary>
+    Task<StreamDeckActionResult> ExecuteButtonAsync(
+        StreamDeckButton button,
+        string? sessionKey,
+        CancellationToken cancellationToken) =>
+        ExecuteButtonAsync(button, cancellationToken);
 }

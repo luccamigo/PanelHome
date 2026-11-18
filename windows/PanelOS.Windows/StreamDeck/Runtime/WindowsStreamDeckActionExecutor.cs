@@ -49,6 +49,11 @@ public sealed class WindowsStreamDeckActionExecutor : IStreamDeckActionExecutor
     private readonly IScriptRunner _scriptRunner;
     private readonly Func<string, DriveType> _driveType;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _runningButtons = new(StringComparer.Ordinal);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, long> _lastStartMs = new(StringComparer.Ordinal);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, Queue<long>> _taps = new(StringComparer.Ordinal);
+    private readonly ScriptLimits _limits;
+    private readonly TimeProvider _time;
+    private int _runningScripts;
 
     /// <summary>How long a button waits for a script before answering "still running".</summary>
     public static readonly TimeSpan ScriptWait = TimeSpan.FromSeconds(15);
@@ -60,7 +65,9 @@ public sealed class WindowsStreamDeckActionExecutor : IStreamDeckActionExecutor
         IFileSystemProbe? fileSystem = null,
         IStreamDeckLog? log = null,
         IScriptRunner? scriptRunner = null,
-        Func<string, DriveType>? driveType = null)
+        Func<string, DriveType>? driveType = null,
+        ScriptLimits? limits = null,
+        TimeProvider? timeProvider = null)
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(keyboard);
@@ -72,6 +79,8 @@ public sealed class WindowsStreamDeckActionExecutor : IStreamDeckActionExecutor
         _log = log ?? NullStreamDeckLog.Instance;
         _scriptRunner = scriptRunner ?? new WindowsScriptRunner();
         _driveType = driveType ?? (root => new DriveInfo(root).DriveType);
+        _limits = limits ?? ScriptLimits.Default;
+        _time = timeProvider ?? TimeProvider.System;
     }
 
     public async Task<StreamDeckActionResult> ExecuteAsync(
@@ -118,6 +127,12 @@ public sealed class WindowsStreamDeckActionExecutor : IStreamDeckActionExecutor
 
     public Task<StreamDeckActionResult> ExecuteButtonAsync(
         StreamDeckButton button,
+        CancellationToken cancellationToken) =>
+        ExecuteButtonAsync(button, null, cancellationToken);
+
+    public Task<StreamDeckActionResult> ExecuteButtonAsync(
+        StreamDeckButton button,
+        string? sessionKey,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(button);
@@ -134,7 +149,7 @@ public sealed class WindowsStreamDeckActionExecutor : IStreamDeckActionExecutor
                 try
                 {
                     _log.Write($"[StreamDeck] Action=RunScript kind={kind}");
-                    return await RunScriptAsync(button.Id, launch, kind, cancellationToken).ConfigureAwait(false);
+                    return await RunScriptAsync(button.Id, sessionKey ?? LocalSession, launch, kind, cancellationToken).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException)
                 {
@@ -155,12 +170,20 @@ public sealed class WindowsStreamDeckActionExecutor : IStreamDeckActionExecutor
         }, cancellationToken);
     }
 
+    private const string LocalSession = "local";
+
     private async Task<StreamDeckActionResult> RunScriptAsync(
         string buttonKey,
+        string sessionKey,
         LaunchApplicationAction action,
         ScriptKind kind,
         CancellationToken cancellationToken)
     {
+        if (!TryAdmitTap(sessionKey))
+        {
+            return Failed(StreamDeckErrorCodes.RateLimited, "Muitos toques em botões de script nesta sessão; aguarde alguns segundos.");
+        }
+
         if (!ScriptLaunchPlan.TryResolveLocalPath(action.ExecutablePath, _driveType, out var path, out var pathError))
         {
             return Failed(StreamDeckErrorCodes.ShellNotAllowed, pathError);
@@ -198,32 +221,54 @@ public sealed class WindowsStreamDeckActionExecutor : IStreamDeckActionExecutor
             return Failed(StreamDeckErrorCodes.ShellNotAllowed, error);
         }
 
-        // One run per button at a time: a double tap must not start a non-idempotent script twice.
+        // A launcher script that exits at once must not free the button: a minimum gap between starts per
+        // button, one run per button (until everything it started is gone), and a ceiling on scripts at once.
+        var now = _time.GetUtcNow().ToUnixTimeMilliseconds();
         if (!_runningButtons.TryAdd(buttonKey, 0))
         {
             return Failed(StreamDeckErrorCodes.AlreadyRunning, "Este botão já está em execução.");
         }
 
+        if (_lastStartMs.TryGetValue(buttonKey, out var last) && now - last < (long)_limits.MinimumInterval.TotalMilliseconds)
+        {
+            _runningButtons.TryRemove(buttonKey, out _);
+            return Failed(StreamDeckErrorCodes.RateLimited, "Este botão acabou de ser acionado; aguarde um instante.");
+        }
+
+        if (Interlocked.Increment(ref _runningScripts) > _limits.MaximumRunning)
+        {
+            Interlocked.Decrement(ref _runningScripts);
+            _runningButtons.TryRemove(buttonKey, out _);
+            return Failed(StreamDeckErrorCodes.Busy, "O PC já está executando scripts demais.");
+        }
+
+        _lastStartMs[buttonKey] = now;
+        var keepRunning = action.IsKeepRunningConfirmed;
         ScriptRunResult run;
         try
         {
             // Never log argument values (they may carry secrets) or output text; only what ran and how it ended.
-            _log.Write($"[StreamDeck] Script start file={LogText.Safe(Path.GetFileName(path))} kind={kind} keepRunning={action.KeepRunning}");
-            run = await _scriptRunner.RunAsync(startInfo, ScriptWait, cancellationToken, action.KeepRunning).ConfigureAwait(false);
+            _log.Write(
+                $"[StreamDeck] Script start file={LogText.Safe(Path.GetFileName(path))} kind={kind} keepRunning={keepRunning}" +
+                (action.KeepRunning && !keepRunning ? " keepRunningNotConfirmed=true" : string.Empty));
+            run = await _scriptRunner.RunAsync(startInfo, ScriptWait, cancellationToken, keepRunning).ConfigureAwait(false);
         }
         catch
         {
             _runningButtons.TryRemove(buttonKey, out _);
+            Interlocked.Decrement(ref _runningScripts);
             throw;
         }
 
-        _ = run.Completion.ContinueWith(
-            completed =>
+        // The slot is held until the script and everything it started are gone, not just the main process.
+        _ = (run.Drained ?? run.Completion).ContinueWith(
+            finished =>
             {
                 _runningButtons.TryRemove(buttonKey, out _);
-                _log.Write(
-                    $"[StreamDeck] Script end file={LogText.Safe(Path.GetFileName(path))} " +
-                    (completed.IsCompletedSuccessfully ? $"exit={completed.Result}" : "exit=unknown"));
+                Interlocked.Decrement(ref _runningScripts);
+                var exit = run.Completion.IsCompletedSuccessfully ? $"exit={run.Completion.Result}" : "exit=unknown";
+                var descendants = run.DescendantsAtExit is { IsCompletedSuccessfully: true } d ? $"descendants={d.Result}" : "descendants=unknown";
+                _log.Write($"[StreamDeck] Script end file={LogText.Safe(Path.GetFileName(path))} {exit} {descendants}");
             },
             TaskScheduler.Default);
 
@@ -244,6 +289,54 @@ public sealed class WindowsStreamDeckActionExecutor : IStreamDeckActionExecutor
             StreamDeckErrorCodes.ScriptFailed,
             $"O script terminou com código de saída {run.ExitCode}." +
             (detail.Length == 0 ? string.Empty : $" Última saída: {detail}"));
+    }
+
+    private StreamDeckActionResult StopScripts()
+    {
+        var stopped = _scriptRunner.StopAll();
+        _log.Write($"[StreamDeck] Stop scripts count={stopped}");
+        return StreamDeckActionResult.Ok(stopped == 0 ? "Nenhum script em execução." : $"{stopped} script(s) encerrado(s).");
+    }
+
+    /// <summary>Taps on script buttons per tablet session in a sliding window (the Control Center is one "local" session).</summary>
+    private bool TryAdmitTap(string sessionKey)
+    {
+        var now = _time.GetUtcNow().ToUnixTimeMilliseconds();
+        var window = (long)_limits.TapWindow.TotalMilliseconds;
+        var taps = _taps.GetOrAdd(sessionKey, _ => new Queue<long>());
+        lock (taps)
+        {
+            while (taps.Count > 0 && now - taps.Peek() >= window)
+            {
+                taps.Dequeue();
+            }
+
+            if (taps.Count >= _limits.TapsPerWindow)
+            {
+                return false;
+            }
+
+            taps.Enqueue(now);
+        }
+
+        if (_taps.Count > 64)
+        {
+            foreach (var entry in _taps.ToArray())
+            {
+                bool idle;
+                lock (entry.Value)
+                {
+                    idle = entry.Value.Count == 0 || now - entry.Value.Peek() >= window && now - entry.Value.Last() >= window;
+                }
+
+                if (idle && entry.Key != sessionKey)
+                {
+                    _taps.TryRemove(entry.Key, out _);
+                }
+            }
+        }
+
+        return true;
     }
 
     private static string LastLine(string output)
@@ -281,6 +374,7 @@ public sealed class WindowsStreamDeckActionExecutor : IStreamDeckActionExecutor
                 KeyboardShortcutAction shortcut => SendShortcut(shortcut),
                 MediaCommandAction media => SendMediaCommand(media),
                 VolumeCommandAction volume => SendVolumeCommand(volume),
+                StopScriptsAction => StopScripts(),
                 PanelModeAction => Failed(
                     StreamDeckErrorCodes.UnsupportedAction,
                     "Mudar o modo do painel exige a integração com o PanelHost, " +

@@ -18,6 +18,7 @@ internal sealed class PanelActionJsonConverter : JsonConverter<PanelAction>
     internal const string MediaCommandKind = "mediaCommand";
     internal const string VolumeCommandKind = "volumeCommand";
     internal const string PanelModeKind = "panelModeCommand";
+    internal const string StopScriptsKind = "stopScripts";
 
     public override PanelAction? Read(
         ref Utf8JsonReader reader,
@@ -52,7 +53,9 @@ internal sealed class PanelActionJsonConverter : JsonConverter<PanelAction>
                 Arguments = ReadOptionalString(root, "arguments"),
                 WorkingDirectory = ReadOptionalString(root, "workingDirectory"),
                 KeepRunning = root.TryGetProperty("keepRunning", out var keep) && keep.ValueKind == JsonValueKind.True,
+                KeepRunningConfirmedFor = ReadOptionalString(root, "keepRunningFor"),
             },
+            StopScriptsKind => new StopScriptsAction(),
             OpenUrlKind => new OpenUrlAction
             {
                 Url = ReadOptionalString(root, "url"),
@@ -104,8 +107,13 @@ internal sealed class PanelActionJsonConverter : JsonConverter<PanelAction>
                 if (launch.KeepRunning)
                 {
                     writer.WriteBoolean("keepRunning", true);
+                    WriteOptionalString(writer, "keepRunningFor", launch.KeepRunningConfirmedFor);
                 }
 
+                break;
+
+            case StopScriptsAction:
+                writer.WriteString(KindProperty, StopScriptsKind);
                 break;
 
             case OpenUrlAction openUrl:

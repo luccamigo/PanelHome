@@ -361,25 +361,68 @@ public static class CommandLineArguments
 /// <summary>Text that came from outside (a button id from the tablet) made safe for one log line.</summary>
 public static class LogText
 {
-    /// <summary>Control characters, Unicode format characters (U+202E and the other bidi controls, zero-width) and U+2028/2029.</summary>
-    private static bool IsHidden(char c) =>
-        char.IsControl(c) ||
-        System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) is
+    /// <summary>
+    /// Control characters, Unicode format characters (U+202E and the other bidi controls, zero-width, and the
+    /// supplementary-plane Tags U+E0000..), U+2028/2029 and unpaired surrogates. Judged per Rune, because
+    /// <c>GetUnicodeCategory(char)</c> cannot see a character that needs a surrogate pair.
+    /// </summary>
+    private static bool IsHidden(System.Text.Rune rune) =>
+        System.Text.Rune.IsControl(rune) ||
+        System.Text.Rune.GetUnicodeCategory(rune) is
             System.Globalization.UnicodeCategory.Format or
             System.Globalization.UnicodeCategory.LineSeparator or
-            System.Globalization.UnicodeCategory.ParagraphSeparator;
+            System.Globalization.UnicodeCategory.ParagraphSeparator or
+            System.Globalization.UnicodeCategory.PrivateUse or
+            System.Globalization.UnicodeCategory.OtherNotAssigned;
 
     public static string Safe(string? text, int maximum = 64)
     {
-        var clean = new string((text ?? string.Empty).Where(c => !IsHidden(c)).ToArray());
-        return clean.Length <= maximum ? clean : clean[..maximum] + "…";
+        var clean = new StringBuilder();
+        var truncated = false;
+        foreach (var rune in (text ?? string.Empty).EnumerateRunes())
+        {
+            if (IsHidden(rune) || rune == System.Text.Rune.ReplacementChar)
+            {
+                continue;
+            }
+
+            if (clean.Length + rune.Utf16SequenceLength > maximum)
+            {
+                truncated = true;
+                break;
+            }
+
+            clean.Append(rune.ToString());
+        }
+
+        return truncated ? clean + "…" : clean.ToString();
     }
+}
+
+/// <summary>Brakes on how fast and how many scripts buttons can start.</summary>
+/// <param name="MinimumInterval">Least time between two starts of the same button.</param>
+/// <param name="MaximumRunning">Scripts running at once on this PC (each one counts until everything it started is gone).</param>
+/// <param name="TapsPerWindow">Script taps one tablet session may make in <paramref name="TapWindow"/>.</param>
+public sealed record ScriptLimits(TimeSpan MinimumInterval, int MaximumRunning, int TapsPerWindow, TimeSpan TapWindow)
+{
+    public static ScriptLimits Default { get; } = new(TimeSpan.FromSeconds(2), 8, 10, TimeSpan.FromSeconds(10));
 }
 
 /// <summary>What happened when a script ran.</summary>
 /// <param name="Exited">False when it was still running after the wait; <paramref name="Completion"/> then ends later.</param>
 /// <param name="Completion">Resolves with the exit code when the script finishes (also set when it already did).</param>
-public sealed record ScriptRunResult(bool Exited, int ExitCode, string Output, Task<int> Completion);
+/// <param name="Drained">
+/// Ends when the script and everything it started are gone (or were ended at the hard limit). Null: same as
+/// <paramref name="Completion"/> (nothing is tracked after the main process, e.g. "leave running").
+/// </param>
+/// <param name="DescendantsAtExit">Processes still alive in the job when the main process exited; null when untracked.</param>
+public sealed record ScriptRunResult(
+    bool Exited,
+    int ExitCode,
+    string Output,
+    Task<int> Completion,
+    Task? Drained = null,
+    Task<int>? DescendantsAtExit = null);
 
 /// <summary>Starts a prepared script process and reports how it ended. Abstracted so tests can fake it.</summary>
 public interface IScriptRunner
@@ -389,10 +432,17 @@ public interface IScriptRunner
     /// the script ends by itself, at the hard limit, or when the host closes.
     /// </summary>
     /// <param name="keepRunning">
-    /// True (the button's explicit "leave running" option): no job, no time limit; the script and anything it
-    /// starts survive the hard limit and the host closing. False: contained as described above.
+    /// True (the button's explicit, confirmed "leave running" option): no time limit and no kill-on-close; the
+    /// script and anything it starts survive the hard limit and the host closing, but are still tracked so the
+    /// button stays taken while they live and "stop" can end them. False: contained as described above.
     /// </param>
     Task<ScriptRunResult> RunAsync(ProcessStartInfo startInfo, TimeSpan wait, CancellationToken cancellationToken, bool keepRunning = false);
+
+    /// <summary>
+    /// Ends every script this runner started and still tracks (the whole job tree; for "leave running" scripts only
+    /// the main process tree). Returns how many runs were stopped.
+    /// </summary>
+    int StopAll() => 0;
 }
 
 /// <summary>
@@ -407,7 +457,11 @@ internal sealed class ScriptJob : IDisposable
     private const uint LimitKillOnJobClose = 0x2000;
     private IntPtr _handle;
 
-    public ScriptJob(uint maximumActiveProcesses)
+    /// <param name="containing">
+    /// True: kill-on-close and a process cap. False ("leave running"): the job only tracks the tree, so it can be
+    /// counted and ended on request; closing its handle (the host exiting) leaves the processes running.
+    /// </param>
+    public ScriptJob(uint maximumActiveProcesses, bool containing = true)
     {
         _handle = CreateJobObject(IntPtr.Zero, null);
         if (_handle == IntPtr.Zero)
@@ -416,8 +470,8 @@ internal sealed class ScriptJob : IDisposable
         }
 
         var info = new ExtendedLimits();
-        info.Basic.LimitFlags = LimitKillOnJobClose | LimitActiveProcess;
-        info.Basic.ActiveProcessLimit = maximumActiveProcesses;
+        info.Basic.LimitFlags = containing ? LimitKillOnJobClose | LimitActiveProcess : 0;
+        info.Basic.ActiveProcessLimit = containing ? maximumActiveProcesses : 0;
         if (!SetInformationJobObject(_handle, ExtendedLimitInformation, ref info, (uint)System.Runtime.InteropServices.Marshal.SizeOf<ExtendedLimits>()))
         {
             var error = new System.ComponentModel.Win32Exception();
@@ -527,6 +581,23 @@ public sealed class WindowsScriptRunner : IScriptRunner
 
     private readonly TimeSpan _hardLimit;
     private readonly uint _maximumProcesses;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<int, Action> _active = new();
+    private int _nextRunId;
+
+    public int StopAll()
+    {
+        var stopped = 0;
+        foreach (var entry in _active.ToArray())
+        {
+            if (_active.TryRemove(entry.Key, out var stop))
+            {
+                stop();
+                stopped++;
+            }
+        }
+
+        return stopped;
+    }
 
     /// <param name="hardLimit">The script and everything it started are killed this long after the start.</param>
     /// <param name="maximumProcesses">Live processes allowed in the script's job.</param>
@@ -545,7 +616,9 @@ public sealed class WindowsScriptRunner : IScriptRunner
         ArgumentNullException.ThrowIfNull(startInfo);
         cancellationToken.ThrowIfCancellationRequested();
         var tail = new OutputTail(MaximumOutputChars);
-        var job = keepRunning ? null : new ScriptJob(_maximumProcesses);
+        // Always tracked in a job (to count, hold the button and stop on request); only a contained run is killed
+        // with the host or at the hard limit.
+        var job = new ScriptJob(_maximumProcesses, containing: !keepRunning);
         var process = new Process { StartInfo = startInfo, EnableRaisingEvents = true };
         var exited = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
         process.Exited += (_, _) =>
@@ -566,7 +639,7 @@ public sealed class WindowsScriptRunner : IScriptRunner
             process.Start();
             try
             {
-                job?.Assign(process); // fail closed: an uncontained script is not left running
+                job.Assign(process); // fail closed: an untracked script is not left running
             }
             catch
             {
@@ -581,23 +654,39 @@ public sealed class WindowsScriptRunner : IScriptRunner
         }
         catch
         {
-            job?.Terminate();
-            job?.Dispose();
+            job.Terminate();
+            job.Dispose();
             process.Dispose();
             throw;
         }
 
         var completion = exited.Task;
         var started = Stopwatch.StartNew();
+        var drained = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var descendants = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var runId = Interlocked.Increment(ref _nextRunId);
+        _active[runId] = () =>
+        {
+            job.Terminate();
+            try { process.Kill(entireProcessTree: true); } catch (Exception) { }
+        };
         _ = Task.Run(async () =>
         {
             try
             {
                 // Main process: bounded by the hard limit. Afterwards, anything it left behind in the job
                 // is still bounded by the same limit and by the host's lifetime.
-                if (job is null)
+                if (keepRunning)
                 {
-                    await completion.ConfigureAwait(false); // left running on purpose: no limit, nothing is killed
+                    // Left running on purpose: no time limit, nothing is killed. The job only keeps counting what is
+                    // still alive so the button stays taken, and so "stop" can reach it.
+                    await completion.ConfigureAwait(false);
+                    descendants.TrySetResult(job.ActiveProcesses());
+                    while (job.ActiveProcesses() > 0)
+                    {
+                        await Task.Delay(500).ConfigureAwait(false);
+                    }
+
                     return;
                 }
 
@@ -607,16 +696,24 @@ public sealed class WindowsScriptRunner : IScriptRunner
                 }
 
                 await completion.ConfigureAwait(false);
+                descendants.TrySetResult(job.ActiveProcesses());
                 while (job.ActiveProcesses() > 0 && started.Elapsed < _hardLimit)
                 {
-                    await Task.Delay(1000).ConfigureAwait(false);
+                    await Task.Delay(250).ConfigureAwait(false);
                 }
             }
             finally
             {
-                job?.Terminate();
-                job?.Dispose();
+                if (!keepRunning)
+                {
+                    job.Terminate();
+                }
+
+                job.Dispose();
                 process.Dispose();
+                _active.TryRemove(runId, out _);
+                descendants.TrySetResult(0);
+                drained.TrySetResult();
             }
         });
 
@@ -633,12 +730,12 @@ public sealed class WindowsScriptRunner : IScriptRunner
 
         if (!finished)
         {
-            return new ScriptRunResult(false, 0, tail.Text, completion);
+            return new ScriptRunResult(false, 0, tail.Text, completion, drained.Task, descendants.Task);
         }
 
         // Exited fires before the redirected streams are drained; a child that keeps the pipe open must not hold us.
         try { await pumps.WaitAsync(TimeSpan.FromMilliseconds(500)).ConfigureAwait(false); } catch (TimeoutException) { }
-        return new ScriptRunResult(true, await completion.ConfigureAwait(false), tail.Text, completion);
+        return new ScriptRunResult(true, await completion.ConfigureAwait(false), tail.Text, completion, drained.Task, descendants.Task);
     }
 
     private static async Task Pump(StreamReader reader, OutputTail tail)

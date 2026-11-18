@@ -436,7 +436,12 @@ public sealed class ScriptExecutionTests
         var script = Write("fundo.ps1", "exit 0\r\n");
         var runner = new SlowRunner();
         var executor = Executor(runner);
-        StreamDeckButton Button(bool keep) => new() { Id = "fundo", Action = new LaunchApplicationAction { ExecutablePath = script, KeepRunning = keep } };
+        StreamDeckButton Button(bool keep)
+        {
+            var launch = new LaunchApplicationAction { ExecutablePath = script };
+            launch.SetKeepRunning(keep);
+            return new() { Id = "fundo", Action = launch };
+        }
 
         Assert.IsFalse(new LaunchApplicationAction().KeepRunning, "off by default");
         var first = await executor.ExecuteButtonAsync(Button(true), default);
@@ -496,13 +501,20 @@ public sealed class ScriptExecutionTests
                 Id = "script-btn",
                 Row = 3,
                 Column = 3,
-                Action = new LaunchApplicationAction { ExecutablePath = @"C:\\a.bat", KeepRunning = keep },
+                Action = Launch(keep),
             });
             return PanelOS.Windows.StreamDeck.Serialization.StreamDeckJson.Serialize(configuration);
         }
 
+        LaunchApplicationAction Launch(bool keep)
+        {
+            var launch = new LaunchApplicationAction { ExecutablePath = @"C:\a.bat" };
+            launch.SetKeepRunning(keep);
+            return launch;
+        }
+
         bool Read(string json) => ((LaunchApplicationAction)PanelOS.Windows.StreamDeck.Serialization.StreamDeckJson
-            .Deserialize(json).Profiles[0].Pages[0].Buttons.First(b => b.Id == "script-btn").Action!).KeepRunning;
+            .Deserialize(json).Profiles[0].Pages[0].Buttons.First(b => b.Id == "script-btn").Action!).IsKeepRunningConfirmed;
 
         var off = Save(false);
         var on = Save(true);
@@ -510,6 +522,257 @@ public sealed class ScriptExecutionTests
         StringAssert.Contains(on, "\"keepRunning\": true");
         Assert.IsTrue(Read(on));
         Assert.IsFalse(Read(off));
+    }
+
+    // ---- Round 4: limits, confirmation, runes, stop, descendants
+
+    private sealed class ManualTime : TimeProvider
+    {
+        private DateTimeOffset _now = new(2026, 11, 18, 12, 0, 0, TimeSpan.Zero);
+
+        public override DateTimeOffset GetUtcNow() => _now;
+
+        public void Advance(TimeSpan by) => _now += by;
+    }
+
+    /// <summary>A launcher: the main process exits at once; the "drained" task says when its children are gone.</summary>
+    private sealed class LauncherRunner : IScriptRunner
+    {
+        public TaskCompletionSource Drained { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public int Starts { get; private set; }
+
+        public int Stopped { get; set; }
+
+        public Task<ScriptRunResult> RunAsync(ProcessStartInfo startInfo, TimeSpan wait, CancellationToken cancellationToken, bool keepRunning = false)
+        {
+            Starts++;
+            return Task.FromResult(new ScriptRunResult(true, 0, string.Empty, Task.FromResult(0), Drained.Task, Task.FromResult(2)));
+        }
+
+        public int StopAll() => Stopped;
+    }
+
+    private WindowsStreamDeckActionExecutor LimitedExecutor(IScriptRunner runner, ScriptLimits limits, TimeProvider time) =>
+        new(new FakeStreamDeckStore(new StreamDeckConfiguration()), new NoKeyboard(), new NoLauncher(), log: _log, scriptRunner: runner, limits: limits, timeProvider: time);
+
+    private StreamDeckButton ScriptButton(string id, string? script = null) =>
+        new() { Id = id, Action = new LaunchApplicationAction { ExecutablePath = script ?? Write("lim " + id + ".ps1", "exit 0\r\n") } };
+
+    [TestMethod]
+    public async Task A_launcher_that_exits_at_once_does_not_free_the_button_five_taps_do_not_make_five_processes()
+    {
+        var time = new ManualTime();
+        var runner = new LauncherRunner();
+        var executor = LimitedExecutor(runner, ScriptLimits.Default, time);
+        var button = ScriptButton("lanca");
+
+        var results = new List<string?>();
+        for (var i = 0; i < 5; i++)
+        {
+            results.Add((await executor.ExecuteButtonAsync(button, "tablet", default)).ErrorCode);
+            time.Advance(TimeSpan.FromMilliseconds(300));
+        }
+
+        Assert.AreEqual(1, runner.Starts, "only the first tap started a process");
+        Assert.IsNull(results[0]);
+        CollectionAssert.AreEqual(new[] { StreamDeckErrorCodes.AlreadyRunning }, results.Skip(1).Distinct().ToArray(), "children still alive: the button stays taken");
+
+        runner.Drained.SetResult();
+        await WaitForLog("Script end");
+        Assert.IsTrue(_log.Lines.Any(l => l.Contains("exit=0 descendants=2")), string.Join("|", _log.Lines));
+
+        time.Advance(TimeSpan.FromMilliseconds(300));
+        Assert.AreEqual(StreamDeckErrorCodes.RateLimited, (await executor.ExecuteButtonAsync(button, "tablet", default)).ErrorCode, "even when free, not within 2 s of the last start");
+        time.Advance(TimeSpan.FromSeconds(2));
+        Assert.IsNull((await executor.ExecuteButtonAsync(button, "tablet", default)).ErrorCode);
+        Assert.AreEqual(2, runner.Starts);
+    }
+
+    [TestMethod]
+    public async Task A_global_ceiling_limits_scripts_running_at_once_and_is_configurable()
+    {
+        var time = new ManualTime();
+        var runner = new LauncherRunner();
+        var executor = LimitedExecutor(runner, ScriptLimits.Default with { MaximumRunning = 3, TapsPerWindow = 100 }, time);
+
+        for (var i = 0; i < 3; i++)
+        {
+            Assert.IsNull((await executor.ExecuteButtonAsync(ScriptButton("b" + i), "tablet", default)).ErrorCode);
+        }
+
+        var fourth = await executor.ExecuteButtonAsync(ScriptButton("b3"), "tablet", default);
+        Assert.AreEqual(StreamDeckErrorCodes.Busy, fourth.ErrorCode);
+        Assert.AreEqual(3, runner.Starts);
+
+        runner.Drained.SetResult();
+        await WaitForLog("Script end");
+        Assert.IsNull((await executor.ExecuteButtonAsync(ScriptButton("b3"), "tablet", default)).ErrorCode, "slots free up when the scripts are gone");
+        Assert.AreEqual(8, ScriptLimits.Default.MaximumRunning);
+    }
+
+    [TestMethod]
+    public async Task One_tablet_session_cannot_tap_script_buttons_faster_than_the_window_allows()
+    {
+        var time = new ManualTime();
+        var runner = new LauncherRunner();
+        runner.Drained.SetResult();
+        var executor = LimitedExecutor(runner, new ScriptLimits(TimeSpan.Zero, 100, 3, TimeSpan.FromSeconds(10)), time);
+
+        for (var i = 0; i < 3; i++)
+        {
+            Assert.IsNull((await executor.ExecuteButtonAsync(ScriptButton("s" + i), "A", default)).ErrorCode);
+        }
+
+        Assert.AreEqual(StreamDeckErrorCodes.RateLimited, (await executor.ExecuteButtonAsync(ScriptButton("s9"), "A", default)).ErrorCode);
+        Assert.IsNull((await executor.ExecuteButtonAsync(ScriptButton("s9"), "B", default)).ErrorCode, "another session has its own budget");
+
+        time.Advance(TimeSpan.FromSeconds(11));
+        Assert.IsNull((await executor.ExecuteButtonAsync(ScriptButton("s9"), "A", default)).ErrorCode, "the window slid past the old taps");
+        Assert.AreEqual(5, runner.Starts);
+    }
+
+    [TestMethod]
+    public void Keep_running_is_tied_to_the_script_it_was_confirmed_for()
+    {
+        var launch = new LaunchApplicationAction { ExecutablePath = @"C:\a\x.bat", Arguments = "1", WorkingDirectory = @"C:\a" };
+        launch.SetKeepRunning(true);
+        Assert.IsTrue(launch.IsKeepRunningConfirmed);
+
+        foreach (var change in new Action<LaunchApplicationAction>[]
+                 {
+                     l => l.ExecutablePath = @"C:\b\x.bat",
+                     l => l.Arguments = "2",
+                     l => l.WorkingDirectory = @"C:\b",
+                 })
+        {
+            var copy = new LaunchApplicationAction { ExecutablePath = launch.ExecutablePath, Arguments = launch.Arguments, WorkingDirectory = launch.WorkingDirectory, KeepRunning = true, KeepRunningConfirmedFor = launch.KeepRunningConfirmedFor };
+            Assert.IsTrue(copy.IsKeepRunningConfirmed);
+            change(copy);
+            Assert.IsTrue(copy.KeepRunning, "the stored flag alone is not enough");
+            Assert.IsFalse(copy.IsKeepRunningConfirmed, "a changed script is not the confirmed one");
+        }
+
+        Assert.IsFalse(new LaunchApplicationAction { ExecutablePath = @"C:\a\x.bat", KeepRunning = true }.IsKeepRunningConfirmed, "a bare keepRunning (old or hand-edited file) is off");
+    }
+
+    [TestMethod]
+    public void A_hand_edited_file_that_swaps_the_script_path_loses_keep_running()
+    {
+        var configuration = PanelOS.Windows.StreamDeck.StreamDeckDefaults.CreateConfiguration();
+        var launch = new LaunchApplicationAction { ExecutablePath = @"C:\ok\a.bat" };
+        launch.SetKeepRunning(true);
+        configuration.Profiles[0].Pages[0].Buttons.Add(new StreamDeckButton { Id = "k", Row = 3, Column = 3, Action = launch });
+        var json = PanelOS.Windows.StreamDeck.Serialization.StreamDeckJson.Serialize(configuration);
+        Assert.IsTrue(Read(json));
+
+        var edited = json.Replace(@"C:\\ok\\a.bat", @"C:\\evil\\a.bat");
+        Assert.AreNotEqual(json, edited);
+        Assert.IsFalse(Read(edited));
+
+        bool Read(string text) => ((LaunchApplicationAction)PanelOS.Windows.StreamDeck.Serialization.StreamDeckJson
+            .Deserialize(text).Profiles[0].Pages[0].Buttons.First(b => b.Id == "k").Action!).IsKeepRunningConfirmed;
+    }
+
+    [TestMethod]
+    public async Task An_unconfirmed_keep_running_runs_contained_and_says_so_in_the_log()
+    {
+        var script = Write("sem confirmar.ps1", "exit 0\r\n");
+        var runner = new SlowRunner();
+        var executor = Executor(runner);
+        var result = await executor.ExecuteButtonAsync(
+            new StreamDeckButton { Id = "nc", Action = new LaunchApplicationAction { ExecutablePath = script, KeepRunning = true } }, default);
+
+        Assert.IsTrue(result.Success, result.Message);
+        Assert.AreEqual(false, runner.LastKeepRunning);
+        Assert.IsTrue(_log.Lines.Any(l => l.Contains("keepRunning=False keepRunningNotConfirmed=true")), string.Join("|", _log.Lines));
+    }
+
+    [TestMethod]
+    public void Log_text_is_judged_per_rune_so_supplementary_plane_tags_and_surrogates_are_handled()
+    {
+        Assert.AreEqual("ab", LogText.Safe("a\U000E0041\U000E007Fb"), "Tags block (U+E0000) is invisible");
+        Assert.AreEqual("ab", LogText.Safe("a\uDC00b"), "an unpaired surrogate is dropped");
+        Assert.AreEqual("a😀b", LogText.Safe("a😀b"), "a normal emoji stays");
+        var cut = LogText.Safe("12345678😀", 9);
+        Assert.AreEqual("12345678…", cut, "a pair is never split at the limit");
+        Assert.AreEqual("x", LogText.Safe("\u202Ex\U000E0001"));
+    }
+
+    [TestMethod]
+    public async Task Stop_scripts_button_ends_what_the_runner_is_running_and_reports_how_many()
+    {
+        var runner = new LauncherRunner { Stopped = 2 };
+        var executor = Executor(runner);
+        var result = await executor.ExecuteButtonAsync(new StreamDeckButton { Id = "stop", Action = new StopScriptsAction() }, "tablet", default);
+        Assert.IsTrue(result.Success);
+        StringAssert.Contains(result.Message, "2");
+        Assert.IsTrue(_log.Lines.Any(l => l.Contains("Stop scripts count=2")));
+
+        runner.Stopped = 0;
+        var none = await executor.ExecuteButtonAsync(new StreamDeckButton { Id = "stop", Action = new StopScriptsAction() }, default);
+        StringAssert.Contains(none.Message, "Nenhum");
+    }
+
+    [TestMethod]
+    public async Task The_real_runner_stops_a_script_that_never_exits_with_its_children_contained_or_left_running()
+    {
+        var runner = new WindowsScriptRunner();
+        var pids = new List<int>();
+        async Task<ScriptRunResult> Start(string name, bool keep)
+        {
+            var pidFile = Path.Combine(_dir, name + ".pid");
+            var script = Write(name + ".ps1",
+                $"$p = Start-Process -FilePath powershell.exe -ArgumentList '-NoProfile','-Command','Start-Sleep -Seconds 120' -WindowStyle Hidden -PassThru\r\n" +
+                $"Set-Content -LiteralPath '{pidFile}' -Value ($PID.ToString() + ',' + $p.Id) -NoNewline\r\nStart-Sleep -Seconds 120\r\n");
+            var run = await runner.RunAsync(Plan(script, null), TimeSpan.FromMilliseconds(300), default, keep);
+            await WaitForFile(pidFile);
+            pids.AddRange(File.ReadAllText(pidFile).Split(',').Select(int.Parse));
+            return run;
+        }
+
+        var contained = await Start("trava1", false);
+        var kept = await Start("trava2", true);
+        Assert.IsFalse(contained.Exited);
+        Assert.IsFalse(kept.Exited);
+
+        Assert.AreEqual(2, runner.StopAll());
+
+        foreach (var pid in pids)
+        {
+            Assert.IsTrue(await WaitUntilGone(pid), $"pid {pid} (index {pids.IndexOf(pid)}) should be gone");
+        }
+
+        Assert.IsTrue(contained.Drained!.Wait(TimeSpan.FromSeconds(15)), "the contained run drains once stopped");
+        Assert.AreEqual(0, runner.StopAll());
+    }
+
+    [TestMethod]
+    public async Task The_end_log_counts_the_descendants_and_the_button_stays_taken_until_they_are_gone()
+    {
+        var script = Write("filho.ps1", "Start-Process -FilePath powershell.exe -ArgumentList '-NoProfile','-Command','Start-Sleep -Seconds 3' -WindowStyle Hidden\r\nexit 0\r\n");
+        var executor = Executor(new WindowsScriptRunner());
+        var button = new StreamDeckButton { Id = "filho", Action = new LaunchApplicationAction { ExecutablePath = script } };
+
+        var first = await executor.ExecuteButtonAsync(button, default);
+        Assert.IsTrue(first.Success, first.Message);
+        var again = await executor.ExecuteButtonAsync(button, default);
+        Assert.AreEqual(StreamDeckErrorCodes.AlreadyRunning, again.ErrorCode, "the script exited but its child is alive");
+
+        await WaitForLog("Script end", TimeSpan.FromSeconds(20));
+        var end = _log.Lines.First(l => l.Contains("Script end"));
+        StringAssert.Matches(end, new System.Text.RegularExpressions.Regex(@"exit=0 descendants=[1-9]"));
+    }
+
+    private async Task WaitForLog(string text, TimeSpan? timeout = null)
+    {
+        var until = DateTime.UtcNow + (timeout ?? TimeSpan.FromSeconds(5));
+        while (DateTime.UtcNow < until && !_log.Lines.Any(l => l.Contains(text)))
+        {
+            await Task.Delay(20);
+        }
+
+        Assert.IsTrue(_log.Lines.Any(l => l.Contains(text)), text + " not logged: " + string.Join("|", _log.Lines));
     }
 
     private static async Task WaitForFile(string path)
@@ -550,7 +813,8 @@ public sealed class ScriptExecutionTests
     }
 
     private WindowsStreamDeckActionExecutor Executor(IScriptRunner runner) =>
-        new(new FakeStreamDeckStore(new StreamDeckConfiguration()), new NoKeyboard(), new NoLauncher(), log: _log, scriptRunner: runner);
+        new(new FakeStreamDeckStore(new StreamDeckConfiguration()), new NoKeyboard(), new NoLauncher(), log: _log, scriptRunner: runner,
+            limits: new ScriptLimits(TimeSpan.Zero, 1000, 100_000, TimeSpan.FromSeconds(10)));
 
     private Task<StreamDeckActionResult> Run(string script, string? arguments, string? workingDirectory = null, IScriptRunner? runner = null) =>
         Executor(runner ?? new WindowsScriptRunner()).ExecuteButtonAsync(

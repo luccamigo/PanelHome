@@ -14,8 +14,10 @@ public static class PanelActionDescriber
     {
         null => NoAction,
         LaunchApplicationAction launch => launch.IsConfigured
-            ? Path.GetFileName(launch.ExecutablePath!.AsSpan()).ToString()
+            ? Path.GetFileName(launch.ExecutablePath!.AsSpan()).ToString() +
+                (launch.IsKeepRunningConfirmed ? Strings.Get("ActionKeepRunningSuffix") : string.Empty)
             : Strings.Get("ActionApplicationNotConfigured"),
+        StopScriptsAction => Strings.Get("ActionKindStopScripts"),
         OpenUrlAction openUrl => openUrl.IsConfigured
             ? openUrl.Url!
             : Strings.Get("ActionUrlNotConfigured"),
@@ -40,6 +42,7 @@ public static class PanelActionDescriber
         PanelActionKind.MediaCommand => Strings.Get("ActionKindMediaCommand"),
         PanelActionKind.VolumeCommand => Strings.Get("ActionKindVolumeCommand"),
         PanelActionKind.PanelModeCommand => Strings.Get("ActionKindPanelMode"),
+        PanelActionKind.StopScripts => Strings.Get("ActionKindStopScripts"),
         _ => Strings.Get("ActionKindUnknown"),
     };
 }

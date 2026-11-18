@@ -36,6 +36,9 @@ public sealed class StreamDeckButtonEditorViewModel : ObservableObject
         new(
             PanelActionDescriber.DescribeKind(PanelActionKind.PanelModeCommand),
             PanelActionKind.PanelModeCommand),
+        new(
+            PanelActionDescriber.DescribeKind(PanelActionKind.StopScripts),
+            PanelActionKind.StopScripts),
     ];
 
     private static readonly IconKindOption[] SelectableIconKinds =
@@ -181,6 +184,10 @@ public sealed class StreamDeckButtonEditorViewModel : ObservableObject
 
     public bool IsPanelMode => _button.Action is PanelModeAction;
 
+    public bool IsStopScripts => _button.Action is StopScriptsAction;
+
+    public string StopScriptsNotice => Strings.Get("ButtonEditorStopScriptsNotice");
+
     public bool IsUnknownAction => _button.Action is UnknownPanelAction;
 
     /// <summary>
@@ -193,29 +200,44 @@ public sealed class StreamDeckButtonEditorViewModel : ObservableObject
     public string? ExecutablePath
     {
         get => As<LaunchApplicationAction>()?.ExecutablePath;
-        set => UpdateLaunch(action => action.ExecutablePath = Normalize(value));
+        set => UpdateLaunch(action => ChangeScriptSetting(action, () => action.ExecutablePath = Normalize(value)));
     }
 
     public string? Arguments
     {
         get => As<LaunchApplicationAction>()?.Arguments;
-        set => UpdateLaunch(action => action.Arguments = Normalize(value));
+        set => UpdateLaunch(action => ChangeScriptSetting(action, () => action.Arguments = Normalize(value)));
     }
 
     public string? WorkingDirectory
     {
         get => As<LaunchApplicationAction>()?.WorkingDirectory;
-        set => UpdateLaunch(action => action.WorkingDirectory = Normalize(value));
+        set => UpdateLaunch(action => ChangeScriptSetting(action, () => action.WorkingDirectory = Normalize(value)));
     }
 
     /// <summary>The "leave running" option only exists for .ps1/.bat/.cmd buttons.</summary>
     public bool IsScript =>
         PanelOS.Windows.StreamDeck.Runtime.ScriptLaunchPlan.TryGetKind(ExecutablePath?.Trim(), out _);
 
+    /// <summary>True only while the confirmation still matches the script's path, arguments and folder.</summary>
     public bool KeepRunning
     {
-        get => As<LaunchApplicationAction>()?.KeepRunning ?? false;
-        set => UpdateLaunch(action => action.KeepRunning = value);
+        get => As<LaunchApplicationAction>()?.IsKeepRunningConfirmed ?? false;
+        set => UpdateLaunch(action => action.SetKeepRunning(value));
+    }
+
+    /// <summary>
+    /// Changing the path, arguments or working directory turns "leave running" off: the user confirmed it for the
+    /// old script, not for this one, and has to tick it again.
+    /// </summary>
+    private static void ChangeScriptSetting(LaunchApplicationAction action, Action change)
+    {
+        var before = action.Fingerprint();
+        change();
+        if (action.KeepRunning && action.Fingerprint() != before)
+        {
+            action.ResetKeepRunning();
+        }
     }
 
     public string? Url
@@ -392,6 +414,7 @@ public sealed class StreamDeckButtonEditorViewModel : ObservableObject
         PanelActionKind.MediaCommand => new MediaCommandAction(),
         PanelActionKind.VolumeCommand => new VolumeCommandAction(),
         PanelActionKind.PanelModeCommand => new PanelModeAction(),
+        PanelActionKind.StopScripts => new StopScriptsAction(),
         _ => null,
     };
 
@@ -528,6 +551,7 @@ public sealed class StreamDeckButtonEditorViewModel : ObservableObject
         OnPropertyChanged(nameof(IsMediaCommand));
         OnPropertyChanged(nameof(IsVolumeCommand));
         OnPropertyChanged(nameof(IsPanelMode));
+        OnPropertyChanged(nameof(IsStopScripts));
         OnPropertyChanged(nameof(IsUnknownAction));
         OnPropertyChanged(nameof(ExecutablePath));
         OnPropertyChanged(nameof(Arguments));

@@ -527,6 +527,12 @@
                                                 </StackPanel>
                                             </StackPanel>
 
+                                            <StackPanel Visibility="{Binding IsStopScripts,
+                                                                             Converter={StaticResource BooleanToVisibility}}">
+                                                <TextBlock Text="{Binding StopScriptsNotice}"
+                                                           TextWrapping="Wrap" />
+                                            </StackPanel>
+
                                             <StackPanel Visibility="{Binding IsOpenUrl,
                                                                              Converter={StaticResource BooleanToVisibility}}">
                                                 <TextBlock Text="{res:Loc ButtonEditorUrl}"

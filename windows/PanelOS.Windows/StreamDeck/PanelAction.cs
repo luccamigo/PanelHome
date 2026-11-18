@@ -11,6 +11,9 @@ public enum PanelActionKind
     VolumeCommand,
     PanelModeCommand,
 
+    /// <summary>Ends the scripts this PC is running for buttons ("stop" button, configured on the PC).</summary>
+    StopScripts,
+
     /// <summary>
     /// An action written by a newer build. It is preserved on round-trip so a
     /// downgrade does not silently destroy configuration, and it is never
@@ -59,7 +62,39 @@ public sealed class LaunchApplicationAction : PanelAction
     /// Only for .ps1/.bat/.cmd. Off (default): the script and everything it starts are ended after 10 minutes
     /// or when the host closes. On: they are left running, with no time limit and no containment.
     /// </summary>
+    /// <remarks>
+    /// The option is bound to the script it was confirmed for: <see cref="KeepRunningConfirmedFor"/> holds a
+    /// fingerprint of the path, arguments and working directory at the moment it was turned on. If any of them
+    /// changes (in the editor or by editing the file), <see cref="IsKeepRunningConfirmed"/> is false and the
+    /// script runs contained until the option is turned on again.
+    /// </remarks>
     public bool KeepRunning { get; set; }
+
+    /// <summary>Fingerprint of the script settings the user confirmed "leave running" for.</summary>
+    public string? KeepRunningConfirmedFor { get; set; }
+
+    public bool IsKeepRunningConfirmed =>
+        KeepRunning && string.Equals(KeepRunningConfirmedFor, Fingerprint(), StringComparison.Ordinal);
+
+    /// <summary>Turns "leave running" on for the current script settings (or off).</summary>
+    public void SetKeepRunning(bool keep)
+    {
+        KeepRunning = keep;
+        KeepRunningConfirmedFor = keep ? Fingerprint() : null;
+    }
+
+    /// <summary>Called when the path, arguments or working directory change: the old confirmation no longer applies.</summary>
+    public void ResetKeepRunning()
+    {
+        KeepRunning = false;
+        KeepRunningConfirmedFor = null;
+    }
+
+    public string Fingerprint()
+    {
+        var text = string.Join('\0', ExecutablePath?.Trim() ?? string.Empty, Arguments?.Trim() ?? string.Empty, WorkingDirectory?.Trim() ?? string.Empty);
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)));
+    }
 
     public override bool IsConfigured =>
         !string.IsNullOrWhiteSpace(ExecutablePath);
@@ -224,6 +259,20 @@ public sealed class VolumeCommandAction : PanelAction
         VolumeCommand.VolumeDown => "volume-down",
         _ => "volume-mute",
     };
+}
+
+/// <summary>
+/// Ends the scripts the host is running for buttons. It exists so a script that never exits can be ended from
+/// the tablet without any new wire message: like every action it is configured on the PC, and the tablet only
+/// names the button.
+/// </summary>
+public sealed class StopScriptsAction : PanelAction
+{
+    public override PanelActionKind Kind => PanelActionKind.StopScripts;
+
+    public override bool IsConfigured => true;
+
+    public override string DefaultGlyph => "stop";
 }
 
 public enum PanelMode

@@ -63,7 +63,8 @@ internal sealed class StreamDeckService : IStreamDeckService, IAsyncDisposable
     public async Task<StreamDeckActionResult> InvokeAsync(
         StreamDeckSnapshot snapshot,
         string buttonId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? sessionKey = null)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentException.ThrowIfNullOrWhiteSpace(buttonId);
@@ -81,7 +82,7 @@ internal sealed class StreamDeckService : IStreamDeckService, IAsyncDisposable
         // The executor logs the outcome itself, in the same narrow form it uses
         // for the Control Center; repeating it here would only duplicate lines.
         return await _executor
-            .ExecuteButtonAsync(button, cancellationToken)
+            .ExecuteButtonAsync(button, sessionKey, cancellationToken)
             .ConfigureAwait(false);
     }
 

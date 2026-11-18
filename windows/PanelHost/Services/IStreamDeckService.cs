@@ -28,7 +28,8 @@ internal interface IStreamDeckService
     Task<StreamDeckActionResult> InvokeAsync(
         StreamDeckSnapshot snapshot,
         string buttonId,
-        CancellationToken cancellationToken);
+        CancellationToken cancellationToken,
+        string? sessionKey = null);
 
     /// <summary>PNG bytes for a cached icon, or null when there are none.</summary>
     Task<byte[]?> TryReadIconAsync(string iconId, CancellationToken cancellationToken);
@@ -55,7 +56,8 @@ internal sealed class UnavailableStreamDeckService : IStreamDeckService
     public Task<StreamDeckActionResult> InvokeAsync(
         StreamDeckSnapshot snapshot,
         string buttonId,
-        CancellationToken cancellationToken) =>
+        CancellationToken cancellationToken,
+        string? sessionKey = null) =>
         Task.FromResult(StreamDeckActionResult.Error(
             StreamDeckErrorCodes.ConfigurationUnavailable,
             "O Stream Deck não está disponível neste host."));
