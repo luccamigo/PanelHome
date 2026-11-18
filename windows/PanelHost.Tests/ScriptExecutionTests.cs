@@ -302,18 +302,91 @@ public sealed class ScriptExecutionTests
     }
 
     [TestMethod]
-    public async Task Cancelling_the_request_kills_the_script_process_not_only_the_wait()
+    public async Task Cancelling_the_tablet_request_stops_only_the_wait_and_the_script_finishes_on_its_own()
     {
         var pidFile = Path.Combine(_dir, "pid cancel.txt");
-        var script = Write("cancelavel.ps1", $"Set-Content -LiteralPath '{pidFile}' -Value $PID -NoNewline\r\nStart-Sleep -Seconds 60\r\n");
+        var doneFile = Path.Combine(_dir, "feito.txt");
+        var script = Write("cancelavel.ps1",
+            $"Set-Content -LiteralPath '{pidFile}' -Value $PID -NoNewline\r\nStart-Sleep -Seconds 3\r\nSet-Content -LiteralPath '{doneFile}' -Value ok\r\nexit 6\r\n");
         using var cts = new CancellationTokenSource();
         var run = new WindowsScriptRunner().RunAsync(Plan(script, null), TimeSpan.FromSeconds(30), cts.Token);
 
         await WaitForFile(pidFile);
-        cts.Cancel();
-        await Assert.ThrowsExceptionAsync<OperationCanceledException>(() => run);
+        cts.Cancel(); // e.g. the Wi-Fi dropped during the first 15 seconds
+        var result = await run;
 
-        Assert.IsTrue(await WaitUntilGone(int.Parse(File.ReadAllText(pidFile))), "the script process must be gone");
+        Assert.IsFalse(result.Exited, "the wait ended, the script did not");
+        Assert.AreEqual(6, await result.Completion.WaitAsync(TimeSpan.FromSeconds(30)));
+        Assert.IsTrue(File.Exists(doneFile), "the script ran to its end");
+    }
+
+    [TestMethod]
+    public async Task A_token_that_is_already_cancelled_does_not_kill_a_script_the_executor_reports_as_running()
+    {
+        var doneFile = Path.Combine(_dir, "feito2.txt");
+        var script = Write("cancelado.ps1", $"Start-Sleep -Seconds 2\r\nSet-Content -LiteralPath '{doneFile}' -Value ok\r\n");
+        using var cts = new CancellationTokenSource();
+        var run = new WindowsScriptRunner().RunAsync(Plan(script, null), TimeSpan.FromSeconds(30), cts.Token);
+        cts.Cancel();
+        var result = await run;
+
+        Assert.AreEqual(0, await result.Completion.WaitAsync(TimeSpan.FromSeconds(30)));
+        Assert.IsTrue(File.Exists(doneFile));
+    }
+
+    [TestMethod]
+    public void Process_cap_is_sized_for_parallel_builds_and_the_hard_limit_is_an_instance_setting()
+    {
+        Assert.IsTrue(WindowsScriptRunner.DefaultMaximumProcesses >= 256);
+        Assert.AreEqual(TimeSpan.FromMinutes(10), WindowsScriptRunner.DefaultHardLimit);
+        Assert.IsNull(typeof(WindowsScriptRunner).GetProperty("HardLimit"), "no static, mutable HardLimit");
+    }
+
+    [TestMethod]
+    public void A_link_that_ends_on_a_network_location_is_refused_for_the_file_and_for_any_parent_folder()
+    {
+        Func<string, DriveType> fixedDisk = _ => DriveType.Fixed;
+        string? Links(string p) => p switch
+        {
+            @"C:\tools\perfil" => @"\\localhost\C$\Users",
+            @"C:\tools\ok\a.bat" => @"C:\real\a.bat",
+            @"C:\tools\rede.bat" => @"Z:\share\a.bat",
+            _ => null,
+        };
+        Func<string, DriveType> mapped = r => r.StartsWith("Z", StringComparison.OrdinalIgnoreCase) ? DriveType.Network : DriveType.Fixed;
+
+        Assert.IsFalse(ScriptLaunchPlan.TryResolveLocalPath(@"C:\tools\perfil\a.bat", fixedDisk, Links, out _, out var error), "folder link to a localhost admin share");
+        StringAssert.Contains(error, "link");
+        Assert.IsFalse(ScriptLaunchPlan.TryResolveLocalPath(@"C:\tools\rede.bat", mapped, Links, out _, out _), "file link to a mapped network drive");
+        Assert.IsTrue(ScriptLaunchPlan.TryResolveLocalPath(@"C:\tools\ok\a.bat", mapped, Links, out _, out _), "a link to a local file is fine");
+    }
+
+    [TestMethod]
+    public async Task A_real_directory_symlink_to_localhost_admin_share_is_refused_and_a_local_one_still_runs()
+    {
+        var script = Write("alvo.ps1", "exit 0\r\n");
+        var toShare = Path.Combine(_dir, "para rede");
+        var toLocal = Path.Combine(_dir, "para local");
+        try
+        {
+            Directory.CreateSymbolicLink(toShare, @"\\localhost\C$");
+            Directory.CreateSymbolicLink(toLocal, _dir);
+        }
+        catch (Exception error) when (error is UnauthorizedAccessException or IOException)
+        {
+            Assert.Inconclusive("Creating symbolic links needs Developer Mode or elevation: " + error.Message);
+            return;
+        }
+
+        Assert.IsFalse(ScriptLaunchPlan.TryResolveLocalPath(Path.Combine(toShare, "Windows", "System32", "a.bat"), out _, out _));
+        Assert.IsFalse(ScriptLaunchPlan.TryResolveLocalPath(toShare, out _, out _));
+        Assert.IsTrue(ScriptLaunchPlan.TryResolveLocalPath(Path.Combine(toLocal, "alvo.ps1"), out _, out var error2), error2);
+
+        var refused = await Run(Path.Combine(toShare, "x.ps1"), null);
+        Assert.AreEqual(StreamDeckErrorCodes.ShellNotAllowed, refused.ErrorCode);
+        var allowed = await Run(Path.Combine(toLocal, "alvo.ps1"), null);
+        Assert.IsTrue(allowed.Success, allowed.Message);
+        Assert.IsTrue(File.Exists(script));
     }
 
     [TestMethod]
@@ -323,20 +396,11 @@ public sealed class ScriptExecutionTests
         var script = Write("neto.ps1",
             $"$p = Start-Process -FilePath powershell.exe -ArgumentList '-NoProfile','-Command','Start-Sleep -Seconds 120' -WindowStyle Hidden -PassThru\r\n" +
             $"Set-Content -LiteralPath '{pidFile}' -Value $p.Id -NoNewline\r\nexit 0\r\n");
-        var previous = WindowsScriptRunner.HardLimit;
-        WindowsScriptRunner.HardLimit = TimeSpan.FromSeconds(3);
-        try
-        {
-            var run = await new WindowsScriptRunner().RunAsync(Plan(script, null), TimeSpan.FromSeconds(20), default);
-            Assert.IsTrue(run.Exited);
-            await WaitForFile(pidFile);
-            var child = int.Parse(File.ReadAllText(pidFile));
-            Assert.IsTrue(await WaitUntilGone(child, TimeSpan.FromSeconds(20)), "the grandchild must not escape the hard limit");
-        }
-        finally
-        {
-            WindowsScriptRunner.HardLimit = previous;
-        }
+        var run = await new WindowsScriptRunner(hardLimit: TimeSpan.FromSeconds(3)).RunAsync(Plan(script, null), TimeSpan.FromSeconds(20), default);
+        Assert.IsTrue(run.Exited);
+        await WaitForFile(pidFile);
+        var child = int.Parse(File.ReadAllText(pidFile));
+        Assert.IsTrue(await WaitUntilGone(child, TimeSpan.FromSeconds(20)), "the grandchild must not escape the hard limit");
     }
 
     [TestMethod]
@@ -361,6 +425,9 @@ public sealed class ScriptExecutionTests
         Assert.IsFalse(line.Contains('\n') || line.Contains('\r'));
         Assert.IsTrue(line.Length < 120, line.Length.ToString());
         Assert.AreEqual("abcd", LogText.Safe("a\nb\tc\u0000d"));
+        // U+202E (right-to-left override) and the other bidi/format characters, zero-width space, U+2028/2029.
+        Assert.AreEqual("abcdefgh", LogText.Safe("a\u202Eb\u202Ac\u2066d\u200Fe\u200Bf\u2028g\u2029h\u061C"));
+        Assert.AreEqual("texto", LogText.Safe("\u202Etexto\u202C"));
     }
 
     private static async Task WaitForFile(string path)

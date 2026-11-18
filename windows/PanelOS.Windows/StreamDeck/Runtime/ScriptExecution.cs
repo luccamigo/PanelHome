@@ -45,7 +45,49 @@ public static class ScriptLaunchPlan
     /// <c>C:a.bat</c> (relative to the drive's current directory), <c>\a.bat</c> (root of the current drive),
     /// <c>\\?\UNC\...</c>, alternate data streams and drives mapped to a network share cannot slip through.
     /// </summary>
-    public static bool TryResolveLocalPath(string? raw, Func<string, DriveType> driveType, out string path, out string error)
+    public static bool TryResolveLocalPath(string? raw, Func<string, DriveType> driveType, out string path, out string error) =>
+        TryResolveLocalPath(raw, driveType, ResolveLinkTarget, out path, out error);
+
+    /// <summary>
+    /// Where the symbolic link or junction at <paramref name="fullPath"/> points (one hop, as a full path), or null
+    /// when it is not a link. The raw <c>LinkTarget</c> is used on purpose: <c>ResolveLinkTarget</c> turns a UNC
+    /// target such as <c>\\localhost\C$</c> into a path under the current directory, which hides the network.
+    /// </summary>
+    internal static string? ResolveLinkTarget(string fullPath)
+    {
+        try
+        {
+            FileSystemInfo info = Directory.Exists(fullPath) ? new DirectoryInfo(fullPath) : new FileInfo(fullPath);
+            var raw = info.LinkTarget;
+            if (string.IsNullOrEmpty(raw))
+            {
+                return null;
+            }
+
+            raw = raw.StartsWith(@"\\?\", StringComparison.Ordinal) && !raw.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase)
+                ? raw[4..] // NT-style prefix of a local target: \\?\C:\x
+                : raw;
+            if (Path.IsPathFullyQualified(raw))
+            {
+                return raw;
+            }
+
+            var parent = Path.GetDirectoryName(fullPath);
+            return parent is null ? raw : Path.GetFullPath(raw, parent);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return @"\\?\unresolvable"; // a link that cannot be read is not trusted
+        }
+    }
+
+    /// <param name="linkTarget">Returns where a link points (final target) or null when the path is not a link.</param>
+    public static bool TryResolveLocalPath(
+        string? raw,
+        Func<string, DriveType> driveType,
+        Func<string, string?> linkTarget,
+        out string path,
+        out string error)
     {
         path = string.Empty;
         error = "O caminho precisa ser absoluto e em disco local; caminhos relativos e de rede não são aceitos.";
@@ -76,13 +118,61 @@ public static class ScriptLaunchPlan
                 return false;
             }
 
+            // A symbolic link or junction (the path itself or any folder on the way) can point at \\localhost\C$ or
+            // a share even though the path reads as local. Judge where each link really ends up.
+            if (!LinksStayLocal(full, driveType, linkTarget, 0))
+            {
+                error = "O caminho passa por um link simbólico que leva a um local de rede ou fora de um disco local.";
+                return false;
+            }
+
             path = full;
             return true;
         }
-        catch (Exception exception) when (exception is ArgumentException or NotSupportedException or PathTooLongException or IOException)
+        catch (Exception exception) when (exception is ArgumentException or NotSupportedException or PathTooLongException or IOException or UnauthorizedAccessException)
         {
             return false;
         }
+    }
+
+    /// <summary>Every link on the path (the file and each folder) must end somewhere local; targets are followed in turn.</summary>
+    private static bool LinksStayLocal(string full, Func<string, DriveType> driveType, Func<string, string?> linkTarget, int depth)
+    {
+        if (depth > 8)
+        {
+            return false; // a chain (or loop) of links this long is not a script location
+        }
+
+        var root = Path.GetPathRoot(full);
+        for (var current = full; !string.IsNullOrEmpty(current); current = Path.GetDirectoryName(current)!)
+        {
+            var target = linkTarget(current);
+            if (target is not null &&
+                (!IsLocal(target, driveType) || !LinksStayLocal(Path.GetFullPath(target), driveType, linkTarget, depth + 1)))
+            {
+                return false;
+            }
+
+            if (string.Equals(current, root, StringComparison.OrdinalIgnoreCase))
+            {
+                break;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool IsLocal(string target, Func<string, DriveType> driveType)
+    {
+        if (!Path.IsPathFullyQualified(target) ||
+            target.StartsWith(@"\\", StringComparison.Ordinal) ||
+            target.IndexOf(':', 2) >= 0)
+        {
+            return false;
+        }
+
+        var root = Path.GetPathRoot(target);
+        return !string.IsNullOrEmpty(root) && root.Length >= 3 && driveType(root) != DriveType.Network;
     }
 
     public static bool TryResolveLocalPath(string? raw, out string path, out string error) =>
@@ -271,9 +361,17 @@ public static class CommandLineArguments
 /// <summary>Text that came from outside (a button id from the tablet) made safe for one log line.</summary>
 public static class LogText
 {
+    /// <summary>Control characters, Unicode format characters (U+202E and the other bidi controls, zero-width) and U+2028/2029.</summary>
+    private static bool IsHidden(char c) =>
+        char.IsControl(c) ||
+        System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) is
+            System.Globalization.UnicodeCategory.Format or
+            System.Globalization.UnicodeCategory.LineSeparator or
+            System.Globalization.UnicodeCategory.ParagraphSeparator;
+
     public static string Safe(string? text, int maximum = 64)
     {
-        var clean = new string((text ?? string.Empty).Where(c => !char.IsControl(c)).ToArray());
+        var clean = new string((text ?? string.Empty).Where(c => !IsHidden(c)).ToArray());
         return clean.Length <= maximum ? clean : clean[..maximum] + "…";
     }
 }
@@ -287,8 +385,8 @@ public sealed record ScriptRunResult(bool Exited, int ExitCode, string Output, T
 public interface IScriptRunner
 {
     /// <summary>
-    /// Cancelling <paramref name="cancellationToken"/> while waiting kills the script and its descendants;
-    /// once this method has returned ("still running") the token no longer affects the script.
+    /// Cancelling <paramref name="cancellationToken"/> only stops the wait (the result then reads "still running");
+    /// the script ends by itself, at the hard limit, or when the host closes.
     /// </summary>
     Task<ScriptRunResult> RunAsync(ProcessStartInfo startInfo, TimeSpan wait, CancellationToken cancellationToken);
 }
@@ -303,10 +401,9 @@ internal sealed class ScriptJob : IDisposable
     private const int BasicAccountingInformation = 1;
     private const uint LimitActiveProcess = 0x8;
     private const uint LimitKillOnJobClose = 0x2000;
-    private const uint MaximumActiveProcesses = 64;
     private IntPtr _handle;
 
-    public ScriptJob()
+    public ScriptJob(uint maximumActiveProcesses)
     {
         _handle = CreateJobObject(IntPtr.Zero, null);
         if (_handle == IntPtr.Zero)
@@ -316,7 +413,7 @@ internal sealed class ScriptJob : IDisposable
 
         var info = new ExtendedLimits();
         info.Basic.LimitFlags = LimitKillOnJobClose | LimitActiveProcess;
-        info.Basic.ActiveProcessLimit = MaximumActiveProcesses;
+        info.Basic.ActiveProcessLimit = maximumActiveProcesses;
         if (!SetInformationJobObject(_handle, ExtendedLimitInformation, ref info, (uint)System.Runtime.InteropServices.Marshal.SizeOf<ExtendedLimits>()))
         {
             var error = new System.ComponentModel.Win32Exception();
@@ -416,8 +513,24 @@ public sealed class WindowsScriptRunner : IScriptRunner
 {
     private const int MaximumOutputChars = 4096;
 
-    /// <summary>The script and everything it started are killed this long after the start.</summary>
-    public static TimeSpan HardLimit { get; set; } = TimeSpan.FromMinutes(10);
+    /// <summary>
+    /// A parallel build (msbuild, ninja, make -j) easily has a few hundred live processes, so the cap is only a
+    /// fork-bomb guard and sits well above that.
+    /// </summary>
+    public const int DefaultMaximumProcesses = 512;
+
+    public static readonly TimeSpan DefaultHardLimit = TimeSpan.FromMinutes(10);
+
+    private readonly TimeSpan _hardLimit;
+    private readonly uint _maximumProcesses;
+
+    /// <param name="hardLimit">The script and everything it started are killed this long after the start.</param>
+    /// <param name="maximumProcesses">Live processes allowed in the script's job.</param>
+    public WindowsScriptRunner(TimeSpan? hardLimit = null, int maximumProcesses = DefaultMaximumProcesses)
+    {
+        _hardLimit = hardLimit is { } limit && limit > TimeSpan.Zero ? limit : DefaultHardLimit;
+        _maximumProcesses = (uint)Math.Clamp(maximumProcesses, 2, 100_000);
+    }
 
     public async Task<ScriptRunResult> RunAsync(
         ProcessStartInfo startInfo,
@@ -427,7 +540,7 @@ public sealed class WindowsScriptRunner : IScriptRunner
         ArgumentNullException.ThrowIfNull(startInfo);
         cancellationToken.ThrowIfCancellationRequested();
         var tail = new OutputTail(MaximumOutputChars);
-        var job = new ScriptJob();
+        var job = new ScriptJob(_maximumProcesses);
         var process = new Process { StartInfo = startInfo, EnableRaisingEvents = true };
         var exited = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
         process.Exited += (_, _) =>
@@ -477,13 +590,13 @@ public sealed class WindowsScriptRunner : IScriptRunner
             {
                 // Main process: bounded by the hard limit. Afterwards, anything it left behind in the job
                 // is still bounded by the same limit and by the host's lifetime.
-                if (await Task.WhenAny(completion, Task.Delay(HardLimit)).ConfigureAwait(false) != completion)
+                if (await Task.WhenAny(completion, Task.Delay(_hardLimit)).ConfigureAwait(false) != completion)
                 {
                     job.Terminate();
                 }
 
                 await completion.ConfigureAwait(false);
-                while (job.ActiveProcesses() > 0 && started.Elapsed < HardLimit)
+                while (job.ActiveProcesses() > 0 && started.Elapsed < _hardLimit)
                 {
                     await Task.Delay(1000).ConfigureAwait(false);
                 }
@@ -496,16 +609,15 @@ public sealed class WindowsScriptRunner : IScriptRunner
             }
         });
 
-        bool finished;
+        // The token belongs to the tablet's request (a Wi-Fi drop cancels it). It only ends the wait: the script
+        // keeps running and is stopped only by the hard limit or by the host closing (the job's kill-on-close).
+        var finished = false;
         try
         {
             finished = await Task.WhenAny(completion, Task.Delay(wait, cancellationToken)).ConfigureAwait(false) == completion;
-            cancellationToken.ThrowIfCancellationRequested();
         }
         catch (OperationCanceledException)
         {
-            job.Terminate(); // cancelling the request stops the script too, not only the wait
-            throw;
         }
 
         if (!finished)
