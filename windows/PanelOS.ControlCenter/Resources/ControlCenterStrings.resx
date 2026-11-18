@@ -397,7 +397,7 @@
   <data name="PickerIconTitle" xml:space="preserve"><value>Escolher ícone</value></data>
   <data name="PickerIconFilter" xml:space="preserve"><value>Imagens|*.png;*.jpg;*.jpeg;*.bmp;*.ico|Todos os arquivos|*.*</value></data>
   <data name="PickerApplicationTitle" xml:space="preserve"><value>Escolher aplicativo</value></data>
-  <data name="PickerApplicationFilter" xml:space="preserve"><value>Aplicativos|*.exe</value></data>
+  <data name="PickerApplicationFilter" xml:space="preserve"><value>Aplicativos e scripts|*.exe;*.ps1;*.bat;*.cmd|Aplicativos|*.exe|Scripts|*.ps1;*.bat;*.cmd</value></data>
 
   <!-- ================================================================== -->
   <!-- Diagnostics                                                        -->

@@ -89,13 +89,11 @@ public sealed class StreamDeckSecurityTests
     }
 
     [TestMethod]
-    public async Task ScriptsAndShortcutsCannotBeLaunched()
+    public async Task UnsupportedScriptTypesAndShortcutsCannotBeLaunched()
     {
+        // .bat/.cmd/.ps1 run through ScriptLaunchPlan (see PanelHost.Tests ScriptExecutionTests); the rest stays refused.
         foreach (var path in new[]
                  {
-                     @"C:\Apps\deploy.bat",
-                     @"C:\Apps\deploy.cmd",
-                     @"C:\Apps\deploy.ps1",
                      @"C:\Apps\deploy.vbs",
                      @"C:\Apps\deploy.js",
                      @"C:\Apps\Editor.lnk",

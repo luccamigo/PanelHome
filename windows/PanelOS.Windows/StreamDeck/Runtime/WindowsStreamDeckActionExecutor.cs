@@ -13,10 +13,11 @@ namespace PanelOS.Windows.StreamDeck.Runtime;
 /// tablet cannot express anything the user has not configured on the PC.
 /// </para>
 /// <para>
-/// Two rules keep LaunchApplication from becoming a shell: only <c>.exe</c>
-/// targets are accepted - a .bat, .cmd, .ps1 or .vbs would be script execution
-/// wearing a different extension - and a known interpreter may be launched
-/// bare but never with arguments.
+/// Rules that keep LaunchApplication from becoming a shell: only <c>.exe</c>
+/// targets start directly; <c>.ps1</c>, <c>.bat</c> and <c>.cmd</c> run through
+/// <see cref="ScriptLaunchPlan"/> (absolute path, system interpreter, argument vector,
+/// no window, bounded wait); every other script type and shortcut is refused; and
+/// a known interpreter may be launched bare but never with arguments.
 /// </para>
 /// </remarks>
 public sealed class WindowsStreamDeckActionExecutor : IStreamDeckActionExecutor
@@ -45,13 +46,18 @@ public sealed class WindowsStreamDeckActionExecutor : IStreamDeckActionExecutor
     private readonly IProcessLauncher _processLauncher;
     private readonly IFileSystemProbe _fileSystem;
     private readonly IStreamDeckLog _log;
+    private readonly IScriptRunner _scriptRunner;
+
+    /// <summary>How long a button waits for a script before answering "still running".</summary>
+    public static readonly TimeSpan ScriptWait = TimeSpan.FromSeconds(15);
 
     public WindowsStreamDeckActionExecutor(
         IStreamDeckConfigurationStore store,
         IKeyboardInputService keyboard,
         IProcessLauncher processLauncher,
         IFileSystemProbe? fileSystem = null,
-        IStreamDeckLog? log = null)
+        IStreamDeckLog? log = null,
+        IScriptRunner? scriptRunner = null)
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(keyboard);
@@ -61,6 +67,7 @@ public sealed class WindowsStreamDeckActionExecutor : IStreamDeckActionExecutor
         _processLauncher = processLauncher;
         _fileSystem = fileSystem ?? new WindowsFileSystemProbe();
         _log = log ?? NullStreamDeckLog.Instance;
+        _scriptRunner = scriptRunner ?? new WindowsScriptRunner();
     }
 
     public async Task<StreamDeckActionResult> ExecuteAsync(
@@ -114,7 +121,109 @@ public sealed class WindowsStreamDeckActionExecutor : IStreamDeckActionExecutor
 
         // Starting a process and synthesizing input both block briefly; keep
         // them off the caller's thread so the UI stays responsive.
-        return Task.Run(() => Execute(button), cancellationToken);
+        return Task.Run(async () =>
+        {
+            if (button.Enabled &&
+                button.Action is LaunchApplicationAction launch &&
+                ScriptLaunchPlan.TryGetKind(launch.ExecutablePath?.Trim(), out var kind))
+            {
+                try
+                {
+                    _log.Write($"[StreamDeck] Action=RunScript kind={kind}");
+                    return await RunScriptAsync(launch, kind, cancellationToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception exception)
+                {
+                    _log.Write(
+                        $"[StreamDeck] Failed code={StreamDeckErrorCodes.ExecutionFailed} " +
+                        $"({exception.GetType().Name})");
+                    return StreamDeckActionResult.Error(
+                        StreamDeckErrorCodes.ExecutionFailed,
+                        $"A ação falhou: {exception.Message}");
+                }
+            }
+
+            return Execute(button);
+        }, cancellationToken);
+    }
+
+    private async Task<StreamDeckActionResult> RunScriptAsync(
+        LaunchApplicationAction action,
+        ScriptKind kind,
+        CancellationToken cancellationToken)
+    {
+        var path = action.ExecutablePath!.Trim();
+        if (!Path.IsPathRooted(path) || path.StartsWith(@"\\", StringComparison.Ordinal))
+        {
+            return Failed(
+                StreamDeckErrorCodes.ShellNotAllowed,
+                "O script precisa de um caminho absoluto em disco local; caminhos relativos e de rede não são aceitos.");
+        }
+
+        path = Path.GetFullPath(path);
+        if (!_fileSystem.FileExists(path))
+        {
+            return Failed(
+                StreamDeckErrorCodes.ApplicationNotFound,
+                "Script não encontrado no caminho configurado.");
+        }
+
+        var workingDirectory = action.WorkingDirectory?.Trim();
+        if (string.IsNullOrEmpty(workingDirectory))
+        {
+            workingDirectory = Path.GetDirectoryName(path)!;
+        }
+        else if (!_fileSystem.DirectoryExists(workingDirectory))
+        {
+            return Failed(
+                StreamDeckErrorCodes.ExecutionFailed,
+                "O diretório de trabalho configurado não existe.");
+        }
+
+        if (!ScriptLaunchPlan.TryBuild(path, action.Arguments, workingDirectory, out var startInfo, out var error))
+        {
+            return Failed(StreamDeckErrorCodes.ShellNotAllowed, error);
+        }
+
+        // Never log argument values (they may carry secrets) or output text; only what ran and how it ended.
+        _log.Write($"[StreamDeck] Script start file={Path.GetFileName(path)} kind={kind}");
+        var run = await _scriptRunner.RunAsync(startInfo, ScriptWait, cancellationToken).ConfigureAwait(false);
+        _ = run.Completion.ContinueWith(
+            completed => _log.Write(
+                $"[StreamDeck] Script end file={Path.GetFileName(path)} " +
+                (completed.IsCompletedSuccessfully ? $"exit={completed.Result}" : "exit=unknown")),
+            TaskScheduler.Default);
+
+        if (!run.Exited)
+        {
+            _log.Write($"[StreamDeck] Script running file={Path.GetFileName(path)}");
+            return StreamDeckActionResult.Ok("Script em execução; o código de saída será registrado no log do host.");
+        }
+
+        if (run.ExitCode == 0)
+        {
+            _log.Write("[StreamDeck] Success");
+            return StreamDeckActionResult.Ok("Script concluído (código de saída 0).");
+        }
+
+        var detail = LastLine(run.Output);
+        return Failed(
+            StreamDeckErrorCodes.ScriptFailed,
+            $"O script terminou com código de saída {run.ExitCode}." +
+            (detail.Length == 0 ? string.Empty : $" Última saída: {detail}"));
+    }
+
+    private static string LastLine(string output)
+    {
+        var line = output
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .LastOrDefault() ?? string.Empty;
+        line = new string(line.Where(c => !char.IsControl(c)).ToArray());
+        return line.Length <= 200 ? line : line[..200];
     }
 
     private StreamDeckActionResult Execute(StreamDeckButton button)
@@ -185,12 +294,14 @@ public sealed class WindowsStreamDeckActionExecutor : IStreamDeckActionExecutor
                 "Nenhum executável foi configurado.");
         }
 
+        // .ps1/.bat/.cmd never get here: ExecuteButtonAsync sends them to RunScriptAsync.
+
         if (!IsExecutableFile(executablePath))
         {
             return Failed(
                 StreamDeckErrorCodes.ShellNotAllowed,
-                "Somente arquivos .exe podem ser iniciados. Scripts e atalhos " +
-                "não são executados pelo PanelOS.");
+                "Somente .exe, .ps1, .bat e .cmd podem ser iniciados. Outros scripts " +
+                "(.vbs, .js, .msi) e atalhos (.lnk) não são executados pelo PanelOS.");
         }
 
         var arguments = action.Arguments?.Trim();

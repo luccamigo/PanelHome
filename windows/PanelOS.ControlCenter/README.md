@@ -217,7 +217,8 @@ serão a resposta de um futuro `streamdeck.invoke`:
 | `action_not_configured`    | sem ação, sem executável, sem URL ou sem tecla     |
 | `application_not_found`    | o caminho absoluto configurado não existe          |
 | `invalid_url`              | URL malformada ou fora de http/https/mailto        |
-| `shell_not_allowed`        | script/atalho, ou interpretador com argumentos     |
+| `shell_not_allowed`        | script não suportado/atalho, interpretador com argumentos, argumento de .bat inseguro |
+| `script_failed`            | .ps1/.bat/.cmd terminou com código de saída ≠ 0    |
 | `unsupported_action`       | modo do painel, volume absoluto, ação desconhecida |
 | `execution_failed`         | o Windows recusou a operação                       |
 | `configuration_unavailable`| a configuração não pôde ser lida                   |
@@ -238,10 +239,19 @@ Como cada ação é executada:
 - **PanelModeCommand** — responde `unsupported_action`. Ele depende da
   integração com o PanelHost, que não existe; simular sucesso seria mentir.
 
+Scripts (`.ps1`, `.bat`, `.cmd`) rodam por `ScriptLaunchPlan`: caminho absoluto
+em disco local, interpretador fixo da pasta do sistema (`powershell.exe -NoProfile
+-NonInteractive -ExecutionPolicy Bypass -File` ou `cmd.exe /d /s /c`), sem janela, stdin
+fechado, argumentos configurados separados pelas regras do Windows e entregues como vetor
+(`ArgumentList`) no PowerShell. No cmd.exe, que reanalisa a linha, argumentos com
+`" & | < > ^ % !` são recusados em vez de escapados. O botão espera até 15 s: sai 0 → sucesso;
+sai ≠ 0 → `script_failed` com o código; ainda rodando → sucesso "em execução" e o código de saída
+vai para o log do host (valores de argumentos nunca são logados). Teto de 10 min, depois o processo é encerrado.
+
 Duas regras impedem que "abrir um aplicativo" vire um shell:
 
-1. só arquivos `.exe` são iniciados — `.bat`, `.cmd`, `.ps1`, `.vbs`, `.js`,
-   `.lnk` e `.msi` são recusados com `shell_not_allowed`;
+1. só `.exe` e esses scripts são iniciados — `.vbs`, `.js`, `.lnk` e `.msi` são
+   recusados com `shell_not_allowed`;
 2. um interpretador conhecido (`cmd`, `powershell`, `pwsh`, `wscript`,
    `cscript`, `mshta`, `rundll32`, `regsvr32`) pode ser aberto sozinho, mas
    nunca com argumentos — isso seria execução de comando arbitrário com outro

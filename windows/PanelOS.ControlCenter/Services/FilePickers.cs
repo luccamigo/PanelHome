@@ -47,8 +47,8 @@ public sealed class ApplicationPickerService : IApplicationPicker
 {
     public ApplicationPick? PickApplication()
     {
-        // Only .exe: the runtime refuses scripts and shortcuts, so offering
-        // them here would just produce a button that fails later.
+        // .exe plus .ps1/.bat/.cmd (run by ScriptLaunchPlan). Shortcuts and other
+        // script types are refused by the runtime, so they are not offered.
         var dialog = new OpenFileDialog
         {
             Title = Strings.Get("PickerApplicationTitle"),

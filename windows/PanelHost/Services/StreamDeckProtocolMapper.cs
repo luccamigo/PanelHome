@@ -85,6 +85,8 @@ internal static class StreamDeckProtocolMapper
             "A URL configurada é inválida.",
         StreamDeckErrorCodes.ShellNotAllowed =>
             "Esta configuração não é permitida pelo PanelOS.",
+        StreamDeckErrorCodes.ScriptFailed =>
+            "O script terminou com erro no PC. Veja o log do host.",
         StreamDeckErrorCodes.UnsupportedAction =>
             "Esta ação não é suportada por esta versão.",
         StreamDeckErrorCodes.ConfigurationUnavailable =>

@@ -22,6 +22,9 @@ public static class StreamDeckErrorCodes
     /// </summary>
     public const string ShellNotAllowed = "shell_not_allowed";
 
+    /// <summary>A script started and ended with a non-zero exit code.</summary>
+    public const string ScriptFailed = "script_failed";
+
     /// <summary>The configuration could not be read.</summary>
     public const string ConfigurationUnavailable = "configuration_unavailable";
 }
