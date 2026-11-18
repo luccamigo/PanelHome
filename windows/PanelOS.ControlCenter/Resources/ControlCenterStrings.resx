@@ -355,6 +355,8 @@
   <data name="ButtonEditorExecutable" xml:space="preserve"><value>Executável</value></data>
   <data name="ButtonEditorArguments" xml:space="preserve"><value>Argumentos</value></data>
   <data name="ButtonEditorWorkingDirectory" xml:space="preserve"><value>Diretório de trabalho</value></data>
+  <data name="ButtonEditorKeepRunning" xml:space="preserve"><value>Deixar rodando em segundo plano</value></data>
+  <data name="ButtonEditorKeepRunningHint" xml:space="preserve"><value>Desligado (padrão): o script e tudo o que ele abrir são encerrados após 10 minutos ou quando o host fecha. Ligado: o script e os aplicativos que ele abrir (start, Start-Process) continuam rodando sem limite de tempo e mesmo depois que o PanelOS fechar. Use só com scripts em que você confia.</value></data>
   <data name="ButtonEditorUrl" xml:space="preserve"><value>URL (http, https ou mailto)</value></data>
   <data name="ButtonEditorModifiers" xml:space="preserve"><value>Modificadores</value></data>
   <data name="ButtonEditorKey" xml:space="preserve"><value>Tecla</value></data>

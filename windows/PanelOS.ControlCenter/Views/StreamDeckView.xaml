@@ -515,6 +515,16 @@
                                                 <TextBlock Text="{res:Loc ButtonEditorWorkingDirectory}"
                                                            Style="{StaticResource PanelFieldLabelText}" />
                                                 <TextBox Text="{Binding WorkingDirectory, UpdateSourceTrigger=LostFocus}" />
+                                                <StackPanel Visibility="{Binding IsScript,
+                                                                                 Converter={StaticResource BooleanToVisibility}}">
+                                                    <CheckBox Content="{res:Loc ButtonEditorKeepRunning}"
+                                                              IsChecked="{Binding KeepRunning, Mode=TwoWay}"
+                                                              Margin="0,12,0,0" />
+                                                    <TextBlock Text="{res:Loc ButtonEditorKeepRunningHint}"
+                                                               TextWrapping="Wrap"
+                                                               Foreground="{StaticResource PanelStatusWarningBrush}"
+                                                               Margin="0,4,0,0" />
+                                                </StackPanel>
                                             </StackPanel>
 
                                             <StackPanel Visibility="{Binding IsOpenUrl,

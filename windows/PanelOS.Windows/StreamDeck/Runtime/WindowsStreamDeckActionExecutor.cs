@@ -208,8 +208,8 @@ public sealed class WindowsStreamDeckActionExecutor : IStreamDeckActionExecutor
         try
         {
             // Never log argument values (they may carry secrets) or output text; only what ran and how it ended.
-            _log.Write($"[StreamDeck] Script start file={LogText.Safe(Path.GetFileName(path))} kind={kind}");
-            run = await _scriptRunner.RunAsync(startInfo, ScriptWait, cancellationToken).ConfigureAwait(false);
+            _log.Write($"[StreamDeck] Script start file={LogText.Safe(Path.GetFileName(path))} kind={kind} keepRunning={action.KeepRunning}");
+            run = await _scriptRunner.RunAsync(startInfo, ScriptWait, cancellationToken, action.KeepRunning).ConfigureAwait(false);
         }
         catch
         {

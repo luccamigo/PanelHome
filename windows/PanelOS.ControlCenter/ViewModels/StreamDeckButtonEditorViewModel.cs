@@ -208,6 +208,16 @@ public sealed class StreamDeckButtonEditorViewModel : ObservableObject
         set => UpdateLaunch(action => action.WorkingDirectory = Normalize(value));
     }
 
+    /// <summary>The "leave running" option only exists for .ps1/.bat/.cmd buttons.</summary>
+    public bool IsScript =>
+        PanelOS.Windows.StreamDeck.Runtime.ScriptLaunchPlan.TryGetKind(ExecutablePath?.Trim(), out _);
+
+    public bool KeepRunning
+    {
+        get => As<LaunchApplicationAction>()?.KeepRunning ?? false;
+        set => UpdateLaunch(action => action.KeepRunning = value);
+    }
+
     public string? Url
     {
         get => As<OpenUrlAction>()?.Url;
@@ -504,6 +514,8 @@ public sealed class StreamDeckButtonEditorViewModel : ObservableObject
         OnPropertyChanged(nameof(ExecutablePath));
         OnPropertyChanged(nameof(Arguments));
         OnPropertyChanged(nameof(WorkingDirectory));
+        OnPropertyChanged(nameof(IsScript));
+        OnPropertyChanged(nameof(KeepRunning));
         UseApplicationIconCommand.RaiseCanExecuteChanged();
         NotifyChanged();
     }
@@ -520,6 +532,8 @@ public sealed class StreamDeckButtonEditorViewModel : ObservableObject
         OnPropertyChanged(nameof(ExecutablePath));
         OnPropertyChanged(nameof(Arguments));
         OnPropertyChanged(nameof(WorkingDirectory));
+        OnPropertyChanged(nameof(IsScript));
+        OnPropertyChanged(nameof(KeepRunning));
         OnPropertyChanged(nameof(Url));
         OnPropertyChanged(nameof(ModifierControl));
         OnPropertyChanged(nameof(ModifierShift));

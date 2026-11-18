@@ -55,6 +55,12 @@ public sealed class LaunchApplicationAction : PanelAction
 
     public string? WorkingDirectory { get; set; }
 
+    /// <summary>
+    /// Only for .ps1/.bat/.cmd. Off (default): the script and everything it starts are ended after 10 minutes
+    /// or when the host closes. On: they are left running, with no time limit and no containment.
+    /// </summary>
+    public bool KeepRunning { get; set; }
+
     public override bool IsConfigured =>
         !string.IsNullOrWhiteSpace(ExecutablePath);
 

@@ -430,6 +430,88 @@ public sealed class ScriptExecutionTests
         Assert.AreEqual("texto", LogText.Safe("\u202Etexto\u202C"));
     }
 
+    [TestMethod]
+    public async Task Keep_running_option_defaults_off_is_passed_to_the_runner_and_keeps_the_double_tap_guard()
+    {
+        var script = Write("fundo.ps1", "exit 0\r\n");
+        var runner = new SlowRunner();
+        var executor = Executor(runner);
+        StreamDeckButton Button(bool keep) => new() { Id = "fundo", Action = new LaunchApplicationAction { ExecutablePath = script, KeepRunning = keep } };
+
+        Assert.IsFalse(new LaunchApplicationAction().KeepRunning, "off by default");
+        var first = await executor.ExecuteButtonAsync(Button(true), default);
+        Assert.IsTrue(first.Success, first.Message);
+        Assert.AreEqual(true, runner.LastKeepRunning);
+        var second = await executor.ExecuteButtonAsync(Button(true), default);
+        Assert.AreEqual(StreamDeckErrorCodes.AlreadyRunning, second.ErrorCode, "double tap is refused while the main process runs");
+        Assert.IsTrue(_log.Lines.Any(l => l.Contains("keepRunning=True")));
+
+        runner.Finish(0);
+        for (var i = 0; i < 100 && (await executor.ExecuteButtonAsync(Button(false), default)).ErrorCode == StreamDeckErrorCodes.AlreadyRunning; i++)
+        {
+            await Task.Delay(20);
+        }
+
+        Assert.AreEqual(false, runner.LastKeepRunning);
+    }
+
+    [TestMethod]
+    public async Task With_keep_running_a_grandchild_survives_the_hard_limit_and_without_it_it_does_not()
+    {
+        async Task<int> Launch(bool keep, string name)
+        {
+            var pidFile = Path.Combine(_dir, name + ".pid");
+            var script = Write(name + ".ps1",
+                $"$p = Start-Process -FilePath powershell.exe -ArgumentList '-NoProfile','-Command','Start-Sleep -Seconds 120' -WindowStyle Hidden -PassThru\r\n" +
+                $"Set-Content -LiteralPath '{pidFile}' -Value $p.Id -NoNewline\r\nexit 0\r\n");
+            var run = await new WindowsScriptRunner(hardLimit: TimeSpan.FromSeconds(2)).RunAsync(Plan(script, null), TimeSpan.FromSeconds(20), default, keep);
+            Assert.IsTrue(run.Exited);
+            await WaitForFile(pidFile);
+            return int.Parse(File.ReadAllText(pidFile));
+        }
+
+        var kept = await Launch(true, "mantido");
+        var contained = await Launch(false, "contido");
+        try
+        {
+            Assert.IsTrue(await WaitUntilGone(contained, TimeSpan.FromSeconds(15)), "contained grandchild ends at the hard limit");
+            await Task.Delay(1500);
+            using var survivor = Process.GetProcessById(kept);
+            Assert.IsFalse(survivor.HasExited, "the left-running grandchild survives the hard limit");
+        }
+        finally
+        {
+            try { using var p = Process.GetProcessById(kept); p.Kill(); } catch (ArgumentException) { }
+        }
+    }
+
+    [TestMethod]
+    public void Keep_running_is_saved_only_when_on_and_read_back()
+    {
+        string Save(bool keep)
+        {
+            var configuration = PanelOS.Windows.StreamDeck.StreamDeckDefaults.CreateConfiguration();
+            configuration.Profiles[0].Pages[0].Buttons.Add(new StreamDeckButton
+            {
+                Id = "script-btn",
+                Row = 3,
+                Column = 3,
+                Action = new LaunchApplicationAction { ExecutablePath = @"C:\\a.bat", KeepRunning = keep },
+            });
+            return PanelOS.Windows.StreamDeck.Serialization.StreamDeckJson.Serialize(configuration);
+        }
+
+        bool Read(string json) => ((LaunchApplicationAction)PanelOS.Windows.StreamDeck.Serialization.StreamDeckJson
+            .Deserialize(json).Profiles[0].Pages[0].Buttons.First(b => b.Id == "script-btn").Action!).KeepRunning;
+
+        var off = Save(false);
+        var on = Save(true);
+        Assert.IsFalse(off.Contains("keepRunning"), "files stay as before when the option is off");
+        StringAssert.Contains(on, "\"keepRunning\": true");
+        Assert.IsTrue(Read(on));
+        Assert.IsFalse(Read(off));
+    }
+
     private static async Task WaitForFile(string path)
     {
         for (var i = 0; i < 300 && !(File.Exists(path) && new FileInfo(path).Length > 0); i++)
@@ -510,9 +592,12 @@ public sealed class ScriptExecutionTests
 
         public int Starts { get; private set; }
 
-        public Task<ScriptRunResult> RunAsync(ProcessStartInfo startInfo, TimeSpan wait, CancellationToken cancellationToken)
+        public bool? LastKeepRunning { get; private set; }
+
+        public Task<ScriptRunResult> RunAsync(ProcessStartInfo startInfo, TimeSpan wait, CancellationToken cancellationToken, bool keepRunning = false)
         {
             Starts++;
+            LastKeepRunning = keepRunning;
             return Task.FromResult(new ScriptRunResult(false, 0, string.Empty, _done.Task));
         }
 

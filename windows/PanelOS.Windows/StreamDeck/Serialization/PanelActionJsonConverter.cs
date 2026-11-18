@@ -51,6 +51,7 @@ internal sealed class PanelActionJsonConverter : JsonConverter<PanelAction>
                 ExecutablePath = ReadOptionalString(root, "executablePath"),
                 Arguments = ReadOptionalString(root, "arguments"),
                 WorkingDirectory = ReadOptionalString(root, "workingDirectory"),
+                KeepRunning = root.TryGetProperty("keepRunning", out var keep) && keep.ValueKind == JsonValueKind.True,
             },
             OpenUrlKind => new OpenUrlAction
             {
@@ -100,6 +101,11 @@ internal sealed class PanelActionJsonConverter : JsonConverter<PanelAction>
                     writer,
                     "workingDirectory",
                     launch.WorkingDirectory);
+                if (launch.KeepRunning)
+                {
+                    writer.WriteBoolean("keepRunning", true);
+                }
+
                 break;
 
             case OpenUrlAction openUrl:

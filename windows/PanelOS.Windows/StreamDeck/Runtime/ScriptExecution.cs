@@ -388,7 +388,11 @@ public interface IScriptRunner
     /// Cancelling <paramref name="cancellationToken"/> only stops the wait (the result then reads "still running");
     /// the script ends by itself, at the hard limit, or when the host closes.
     /// </summary>
-    Task<ScriptRunResult> RunAsync(ProcessStartInfo startInfo, TimeSpan wait, CancellationToken cancellationToken);
+    /// <param name="keepRunning">
+    /// True (the button's explicit "leave running" option): no job, no time limit; the script and anything it
+    /// starts survive the hard limit and the host closing. False: contained as described above.
+    /// </param>
+    Task<ScriptRunResult> RunAsync(ProcessStartInfo startInfo, TimeSpan wait, CancellationToken cancellationToken, bool keepRunning = false);
 }
 
 /// <summary>
@@ -535,12 +539,13 @@ public sealed class WindowsScriptRunner : IScriptRunner
     public async Task<ScriptRunResult> RunAsync(
         ProcessStartInfo startInfo,
         TimeSpan wait,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool keepRunning = false)
     {
         ArgumentNullException.ThrowIfNull(startInfo);
         cancellationToken.ThrowIfCancellationRequested();
         var tail = new OutputTail(MaximumOutputChars);
-        var job = new ScriptJob(_maximumProcesses);
+        var job = keepRunning ? null : new ScriptJob(_maximumProcesses);
         var process = new Process { StartInfo = startInfo, EnableRaisingEvents = true };
         var exited = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
         process.Exited += (_, _) =>
@@ -561,7 +566,7 @@ public sealed class WindowsScriptRunner : IScriptRunner
             process.Start();
             try
             {
-                job.Assign(process); // fail closed: an uncontained script is not left running
+                job?.Assign(process); // fail closed: an uncontained script is not left running
             }
             catch
             {
@@ -576,8 +581,8 @@ public sealed class WindowsScriptRunner : IScriptRunner
         }
         catch
         {
-            job.Terminate();
-            job.Dispose();
+            job?.Terminate();
+            job?.Dispose();
             process.Dispose();
             throw;
         }
@@ -590,6 +595,12 @@ public sealed class WindowsScriptRunner : IScriptRunner
             {
                 // Main process: bounded by the hard limit. Afterwards, anything it left behind in the job
                 // is still bounded by the same limit and by the host's lifetime.
+                if (job is null)
+                {
+                    await completion.ConfigureAwait(false); // left running on purpose: no limit, nothing is killed
+                    return;
+                }
+
                 if (await Task.WhenAny(completion, Task.Delay(_hardLimit)).ConfigureAwait(false) != completion)
                 {
                     job.Terminate();
@@ -603,8 +614,8 @@ public sealed class WindowsScriptRunner : IScriptRunner
             }
             finally
             {
-                job.Terminate();
-                job.Dispose();
+                job?.Terminate();
+                job?.Dispose();
                 process.Dispose();
             }
         });
