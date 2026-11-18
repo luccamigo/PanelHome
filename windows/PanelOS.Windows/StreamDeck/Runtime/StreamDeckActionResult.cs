@@ -22,6 +22,9 @@ public static class StreamDeckErrorCodes
     /// </summary>
     public const string ShellNotAllowed = "shell_not_allowed";
 
+    /// <summary>The button's script is still running from an earlier tap.</summary>
+    public const string AlreadyRunning = "already_running";
+
     /// <summary>A script started and ended with a non-zero exit code.</summary>
     public const string ScriptFailed = "script_failed";
 

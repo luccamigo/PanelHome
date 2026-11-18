@@ -226,6 +226,166 @@ public sealed class ScriptExecutionTests
         Assert.IsFalse(CommandLineArguments.TrySplit("\"aberta", out _));
     }
 
+    [TestMethod]
+    public void Local_path_resolver_normalizes_before_judging_and_refuses_every_non_local_form()
+    {
+        Func<string, DriveType> fixedDisk = _ => DriveType.Fixed;
+        foreach (var bad in new[]
+                 {
+                     "//srv/share/a.bat", @"\\srv\share\a.bat", @"\\?\UNC\srv\share\a.bat", @"\\.\C:\a.bat", "//?/UNC/srv/share/a.bat",
+                     "C:a.bat", @"\a.bat", "/a.bat", @"scripts\a.bat", "a.bat", @"C:\x\a.ps1:stream", "", "  ", "C:\\a\u0001.bat",
+                 })
+        {
+            Assert.IsFalse(ScriptLaunchPlan.TryResolveLocalPath(bad, fixedDisk, out _, out _), bad);
+        }
+
+        Assert.IsTrue(ScriptLaunchPlan.TryResolveLocalPath(@"C:\x\..\y\a.bat", fixedDisk, out var path, out _));
+        Assert.AreEqual(@"C:\y\a.bat", path);
+        Assert.IsTrue(ScriptLaunchPlan.TryResolveLocalPath("C:/y/a.bat", fixedDisk, out path, out _));
+        Assert.AreEqual(@"C:\y\a.bat", path);
+    }
+
+    [TestMethod]
+    public void Drive_mapped_to_a_network_share_is_refused()
+    {
+        Func<string, DriveType> mapped = root => root.StartsWith("Z", StringComparison.OrdinalIgnoreCase) ? DriveType.Network : DriveType.Fixed;
+        Assert.IsFalse(ScriptLaunchPlan.TryResolveLocalPath(@"Z:\tools\a.bat", mapped, out _, out _));
+        Assert.IsTrue(ScriptLaunchPlan.TryResolveLocalPath(@"C:\tools\a.bat", mapped, out _, out _));
+        Assert.IsTrue(ScriptLaunchPlan.TryResolveLocalPath(_dir + @"\a.bat", out _, out _), "the real temp drive is local");
+    }
+
+    [TestMethod]
+    public async Task Executor_refuses_forged_paths_working_directories_and_network_drives_before_starting_anything()
+    {
+        var script = Write("ok.ps1", "exit 0\r\n");
+        var executor = new WindowsStreamDeckActionExecutor(
+            new FakeStreamDeckStore(new StreamDeckConfiguration()), new NoKeyboard(), new NoLauncher(), log: _log,
+            scriptRunner: new SlowRunner(), driveType: root => root.StartsWith("Z", StringComparison.OrdinalIgnoreCase) ? DriveType.Network : DriveType.Fixed);
+
+        foreach (var bad in new[] { "//srv/share/a.bat", "C:a.bat", @"\a.bat", @"Z:\a.bat" })
+        {
+            var result = await executor.ExecuteButtonAsync(
+                new StreamDeckButton { Id = "b" + bad.Length, Action = new LaunchApplicationAction { ExecutablePath = bad } }, default);
+            Assert.AreEqual(StreamDeckErrorCodes.ShellNotAllowed, result.ErrorCode, bad);
+        }
+
+        var cwd = await executor.ExecuteButtonAsync(
+            new StreamDeckButton { Id = "cwd", Action = new LaunchApplicationAction { ExecutablePath = script, WorkingDirectory = "//srv/share" } }, default);
+        Assert.AreEqual(StreamDeckErrorCodes.ShellNotAllowed, cwd.ErrorCode);
+        Assert.IsFalse(_log.Lines.Any(l => l.Contains("Script start")));
+    }
+
+    [TestMethod]
+    public async Task A_double_tap_runs_the_script_once_and_the_button_is_free_again_after_it_ends()
+    {
+        var script = Write("uma vez.ps1", "exit 0\r\n");
+        var runner = new SlowRunner();
+        var executor = Executor(runner);
+        StreamDeckButton Button(string id) => new() { Id = id, Action = new LaunchApplicationAction { ExecutablePath = script } };
+
+        var first = await executor.ExecuteButtonAsync(Button("dup"), default);
+        var second = await executor.ExecuteButtonAsync(Button("dup"), default);
+        var other = await executor.ExecuteButtonAsync(Button("outro"), default);
+
+        Assert.IsTrue(first.Success, first.Message);
+        Assert.AreEqual(StreamDeckErrorCodes.AlreadyRunning, second.ErrorCode);
+        Assert.IsTrue(other.Success, "a different button is independent");
+        Assert.AreEqual(2, runner.Starts);
+
+        runner.Finish(0);
+        for (var i = 0; i < 100 && (await executor.ExecuteButtonAsync(Button("dup"), default)).ErrorCode == StreamDeckErrorCodes.AlreadyRunning; i++)
+        {
+            await Task.Delay(20);
+        }
+
+        Assert.IsTrue(runner.Starts >= 3, "the button runs again once the first run ended");
+    }
+
+    [TestMethod]
+    public async Task Cancelling_the_request_kills_the_script_process_not_only_the_wait()
+    {
+        var pidFile = Path.Combine(_dir, "pid cancel.txt");
+        var script = Write("cancelavel.ps1", $"Set-Content -LiteralPath '{pidFile}' -Value $PID -NoNewline\r\nStart-Sleep -Seconds 60\r\n");
+        using var cts = new CancellationTokenSource();
+        var run = new WindowsScriptRunner().RunAsync(Plan(script, null), TimeSpan.FromSeconds(30), cts.Token);
+
+        await WaitForFile(pidFile);
+        cts.Cancel();
+        await Assert.ThrowsExceptionAsync<OperationCanceledException>(() => run);
+
+        Assert.IsTrue(await WaitUntilGone(int.Parse(File.ReadAllText(pidFile))), "the script process must be gone");
+    }
+
+    [TestMethod]
+    public async Task Grandchildren_that_outlive_the_script_are_killed_by_the_job_at_the_hard_limit()
+    {
+        var pidFile = Path.Combine(_dir, "pid neto.txt");
+        var script = Write("neto.ps1",
+            $"$p = Start-Process -FilePath powershell.exe -ArgumentList '-NoProfile','-Command','Start-Sleep -Seconds 120' -WindowStyle Hidden -PassThru\r\n" +
+            $"Set-Content -LiteralPath '{pidFile}' -Value $p.Id -NoNewline\r\nexit 0\r\n");
+        var previous = WindowsScriptRunner.HardLimit;
+        WindowsScriptRunner.HardLimit = TimeSpan.FromSeconds(3);
+        try
+        {
+            var run = await new WindowsScriptRunner().RunAsync(Plan(script, null), TimeSpan.FromSeconds(20), default);
+            Assert.IsTrue(run.Exited);
+            await WaitForFile(pidFile);
+            var child = int.Parse(File.ReadAllText(pidFile));
+            Assert.IsTrue(await WaitUntilGone(child, TimeSpan.FromSeconds(20)), "the grandchild must not escape the hard limit");
+        }
+        finally
+        {
+            WindowsScriptRunner.HardLimit = previous;
+        }
+    }
+
+    [TestMethod]
+    public async Task One_gigantic_output_line_is_bounded_and_the_message_stays_short()
+    {
+        var script = Write("gigante.ps1", "[Console]::Out.Write(('x' * 5000000))\r\nexit 2\r\n");
+
+        var result = await Run(script, null);
+
+        Assert.AreEqual(StreamDeckErrorCodes.ScriptFailed, result.ErrorCode);
+        Assert.IsTrue(result.Message.Length < 400, result.Message.Length.ToString());
+    }
+
+    [TestMethod]
+    public async Task Button_ids_from_the_tablet_cannot_forge_log_lines()
+    {
+        var executor = Executor(new SlowRunner());
+
+        await executor.ExecuteAsync("a\r\n[StreamDeck] Success forged" + new string('z', 500), default);
+
+        var line = _log.Lines.First(l => l.Contains("Invoke button="));
+        Assert.IsFalse(line.Contains('\n') || line.Contains('\r'));
+        Assert.IsTrue(line.Length < 120, line.Length.ToString());
+        Assert.AreEqual("abcd", LogText.Safe("a\nb\tc\u0000d"));
+    }
+
+    private static async Task WaitForFile(string path)
+    {
+        for (var i = 0; i < 300 && !(File.Exists(path) && new FileInfo(path).Length > 0); i++)
+        {
+            await Task.Delay(50);
+        }
+
+        Assert.IsTrue(File.Exists(path), path);
+    }
+
+    private static async Task<bool> WaitUntilGone(int pid, TimeSpan? timeout = null)
+    {
+        var until = DateTime.UtcNow + (timeout ?? TimeSpan.FromSeconds(10));
+        while (DateTime.UtcNow < until)
+        {
+            try { using var p = Process.GetProcessById(pid); if (p.HasExited) return true; }
+            catch (ArgumentException) { return true; }
+            await Task.Delay(100);
+        }
+
+        return false;
+    }
+
     private string Write(string name, string content)
     {
         var path = Path.Combine(_dir, name);
@@ -281,8 +441,13 @@ public sealed class ScriptExecutionTests
     {
         private readonly TaskCompletionSource<int> _done = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public Task<ScriptRunResult> RunAsync(ProcessStartInfo startInfo, TimeSpan wait, CancellationToken cancellationToken) =>
-            Task.FromResult(new ScriptRunResult(false, 0, string.Empty, _done.Task));
+        public int Starts { get; private set; }
+
+        public Task<ScriptRunResult> RunAsync(ProcessStartInfo startInfo, TimeSpan wait, CancellationToken cancellationToken)
+        {
+            Starts++;
+            return Task.FromResult(new ScriptRunResult(false, 0, string.Empty, _done.Task));
+        }
 
         public void Finish(int code) => _done.SetResult(code);
     }

@@ -47,6 +47,8 @@ public sealed class WindowsStreamDeckActionExecutor : IStreamDeckActionExecutor
     private readonly IFileSystemProbe _fileSystem;
     private readonly IStreamDeckLog _log;
     private readonly IScriptRunner _scriptRunner;
+    private readonly Func<string, DriveType> _driveType;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _runningButtons = new(StringComparer.Ordinal);
 
     /// <summary>How long a button waits for a script before answering "still running".</summary>
     public static readonly TimeSpan ScriptWait = TimeSpan.FromSeconds(15);
@@ -57,7 +59,8 @@ public sealed class WindowsStreamDeckActionExecutor : IStreamDeckActionExecutor
         IProcessLauncher processLauncher,
         IFileSystemProbe? fileSystem = null,
         IStreamDeckLog? log = null,
-        IScriptRunner? scriptRunner = null)
+        IScriptRunner? scriptRunner = null,
+        Func<string, DriveType>? driveType = null)
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(keyboard);
@@ -68,6 +71,7 @@ public sealed class WindowsStreamDeckActionExecutor : IStreamDeckActionExecutor
         _fileSystem = fileSystem ?? new WindowsFileSystemProbe();
         _log = log ?? NullStreamDeckLog.Instance;
         _scriptRunner = scriptRunner ?? new WindowsScriptRunner();
+        _driveType = driveType ?? (root => new DriveInfo(root).DriveType);
     }
 
     public async Task<StreamDeckActionResult> ExecuteAsync(
@@ -75,7 +79,7 @@ public sealed class WindowsStreamDeckActionExecutor : IStreamDeckActionExecutor
         CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(buttonId);
-        _log.Write($"[StreamDeck] Invoke button={buttonId}");
+        _log.Write($"[StreamDeck] Invoke button={LogText.Safe(buttonId)}");
 
         StreamDeckConfigurationLoadResult loaded;
         try
@@ -130,7 +134,7 @@ public sealed class WindowsStreamDeckActionExecutor : IStreamDeckActionExecutor
                 try
                 {
                     _log.Write($"[StreamDeck] Action=RunScript kind={kind}");
-                    return await RunScriptAsync(launch, kind, cancellationToken).ConfigureAwait(false);
+                    return await RunScriptAsync(button.Id, launch, kind, cancellationToken).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException)
                 {
@@ -152,19 +156,16 @@ public sealed class WindowsStreamDeckActionExecutor : IStreamDeckActionExecutor
     }
 
     private async Task<StreamDeckActionResult> RunScriptAsync(
+        string buttonKey,
         LaunchApplicationAction action,
         ScriptKind kind,
         CancellationToken cancellationToken)
     {
-        var path = action.ExecutablePath!.Trim();
-        if (!Path.IsPathRooted(path) || path.StartsWith(@"\\", StringComparison.Ordinal))
+        if (!ScriptLaunchPlan.TryResolveLocalPath(action.ExecutablePath, _driveType, out var path, out var pathError))
         {
-            return Failed(
-                StreamDeckErrorCodes.ShellNotAllowed,
-                "O script precisa de um caminho absoluto em disco local; caminhos relativos e de rede não são aceitos.");
+            return Failed(StreamDeckErrorCodes.ShellNotAllowed, pathError);
         }
 
-        path = Path.GetFullPath(path);
         if (!_fileSystem.FileExists(path))
         {
             return Failed(
@@ -177,11 +178,19 @@ public sealed class WindowsStreamDeckActionExecutor : IStreamDeckActionExecutor
         {
             workingDirectory = Path.GetDirectoryName(path)!;
         }
-        else if (!_fileSystem.DirectoryExists(workingDirectory))
+        else
         {
-            return Failed(
-                StreamDeckErrorCodes.ExecutionFailed,
-                "O diretório de trabalho configurado não existe.");
+            if (!ScriptLaunchPlan.TryResolveLocalPath(workingDirectory, _driveType, out workingDirectory, out pathError))
+            {
+                return Failed(StreamDeckErrorCodes.ShellNotAllowed, pathError);
+            }
+
+            if (!_fileSystem.DirectoryExists(workingDirectory))
+            {
+                return Failed(
+                    StreamDeckErrorCodes.ExecutionFailed,
+                    "O diretório de trabalho configurado não existe.");
+            }
         }
 
         if (!ScriptLaunchPlan.TryBuild(path, action.Arguments, workingDirectory, out var startInfo, out var error))
@@ -189,18 +198,38 @@ public sealed class WindowsStreamDeckActionExecutor : IStreamDeckActionExecutor
             return Failed(StreamDeckErrorCodes.ShellNotAllowed, error);
         }
 
-        // Never log argument values (they may carry secrets) or output text; only what ran and how it ended.
-        _log.Write($"[StreamDeck] Script start file={Path.GetFileName(path)} kind={kind}");
-        var run = await _scriptRunner.RunAsync(startInfo, ScriptWait, cancellationToken).ConfigureAwait(false);
+        // One run per button at a time: a double tap must not start a non-idempotent script twice.
+        if (!_runningButtons.TryAdd(buttonKey, 0))
+        {
+            return Failed(StreamDeckErrorCodes.AlreadyRunning, "Este botão já está em execução.");
+        }
+
+        ScriptRunResult run;
+        try
+        {
+            // Never log argument values (they may carry secrets) or output text; only what ran and how it ended.
+            _log.Write($"[StreamDeck] Script start file={LogText.Safe(Path.GetFileName(path))} kind={kind}");
+            run = await _scriptRunner.RunAsync(startInfo, ScriptWait, cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            _runningButtons.TryRemove(buttonKey, out _);
+            throw;
+        }
+
         _ = run.Completion.ContinueWith(
-            completed => _log.Write(
-                $"[StreamDeck] Script end file={Path.GetFileName(path)} " +
-                (completed.IsCompletedSuccessfully ? $"exit={completed.Result}" : "exit=unknown")),
+            completed =>
+            {
+                _runningButtons.TryRemove(buttonKey, out _);
+                _log.Write(
+                    $"[StreamDeck] Script end file={LogText.Safe(Path.GetFileName(path))} " +
+                    (completed.IsCompletedSuccessfully ? $"exit={completed.Result}" : "exit=unknown"));
+            },
             TaskScheduler.Default);
 
         if (!run.Exited)
         {
-            _log.Write($"[StreamDeck] Script running file={Path.GetFileName(path)}");
+            _log.Write($"[StreamDeck] Script running file={LogText.Safe(Path.GetFileName(path))}");
             return StreamDeckActionResult.Ok("Script em execução; o código de saída será registrado no log do host.");
         }
 

@@ -68,7 +68,7 @@ internal sealed class StreamDeckService : IStreamDeckService, IAsyncDisposable
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentException.ThrowIfNullOrWhiteSpace(buttonId);
 
-        _log.Write($"[StreamDeck] invoke button={buttonId}");
+        _log.Write($"[StreamDeck] invoke button={LogText.Safe(buttonId)}");
         if (snapshot.FindPublishedButton(buttonId) is not { } button)
         {
             _log.Write(
