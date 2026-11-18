@@ -182,11 +182,31 @@ internal class MonitoringController(
         if (paused) return state.processRows.map { byKey[it.key] ?: it.copy(ended = true) }
         val remaining = state.processRows.filter { it.key in byKey }.map { byKey.getValue(it.key) }
         if (remaining.isEmpty()) return latestRows
-        val oldRanks = remaining.mapIndexed { i, row -> row.key to i }.toMap()
-        return latestRows.sortedWith(compareBy<ProcessRow> { !it.item.readable }.thenBy { row ->
-            val rank = ranks.getValue(row.key)
-            if (rank.second >= 2) rank.first else oldRanks[row.key] ?: rank.first
-        }.thenBy { oldRanks[it.key] ?: Int.MAX_VALUE })
+        // The host's order is the truth. Hysteresis only holds back a row that moved a little (at most
+        // HOLD_SLOTS places) and has not yet kept its new place for two samples: it stays in the slot it had.
+        // A row that moved far, or kept its new place for two samples, follows the host at once. Everything
+        // else fills the free slots in host order, so the result is always a clean permutation of the host's
+        // order with at most a few rows one or two slots off for a sample or two.
+        val oldIndex = remaining.mapIndexed { i, row -> row.key to i }.toMap()
+        val slots = arrayOfNulls<ProcessRow>(latestRows.size)
+        val held = mutableListOf<ProcessRow>()
+        latestRows.forEachIndexed { hostIndex, row ->
+            val old = oldIndex[row.key]
+            val settled = (ranks[row.key]?.second ?: 1) >= 2
+            val holds = old != null && !settled && kotlin.math.abs(old - hostIndex) <= HOLD_SLOTS
+            if (holds) held.add(row) else slots[hostIndex] = row // followers take their host slot first
+        }
+        val rest = ArrayDeque<ProcessRow>()
+        held.forEach { row ->
+            val old = oldIndex.getValue(row.key)
+            if (old < slots.size && slots[old] == null) slots[old] = row else rest.addLast(row)
+        }
+        // A held row whose old slot a follower took goes back to its host position among the free slots.
+        return slots.map { it ?: rest.removeFirst() }
+    }
+
+    private companion object {
+        const val HOLD_SLOTS = 2
     }
 
     private fun TerminationUi.finish(text: String, failed: Boolean) = copy(

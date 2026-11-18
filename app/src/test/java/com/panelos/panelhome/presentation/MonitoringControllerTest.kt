@@ -83,6 +83,47 @@ class MonitoringControllerTest {
         assertEquals(listOf("a"), names())
     }
 
+    @Test fun displayedOrderFollowsTheHostEvenWhenRowsJumpOrJitter() {
+        controller.onConnected(setOf(PanelProtocol.FEATURE_PROCESSES))
+        val letters = ('a'..'l').map { it.toString() }
+        controller.applyProcesses(sample(*letters.toTypedArray()))
+        assertEquals(letters, names())
+
+        // A row far from where it was follows the host at once, no waiting for a second sample.
+        val jumped = listOf("l") + letters.dropLast(1)
+        controller.applyProcesses(sample(*jumped.toTypedArray()))
+        assertEquals("l", names().first())
+        assertEquals(letters.toSet(), names().toSet())
+
+        // Whatever the host sends, two samples with the same order always show exactly that order.
+        val random = java.util.Random(42)
+        repeat(30) {
+            val order = letters.shuffled(random)
+            controller.applyProcesses(sample(*order.toTypedArray()))
+            controller.applyProcesses(sample(*order.toTypedArray()))
+            controller.applyProcesses(sample(*order.toTypedArray()))
+            assertEquals(order, names())
+        }
+    }
+
+    @Test fun nearTiesThatKeepSwappingNeverLeaveTheListOutOfOrderByMoreThanTwoSlots() {
+        controller.onConnected(setOf(PanelProtocol.FEATURE_PROCESSES))
+        val letters = ('a'..'h').map { it.toString() }
+        controller.applyProcesses(sample(*letters.toTypedArray()))
+        var order = letters
+        repeat(20) { step ->
+            // c and d trade places every sample (a CPU near-tie), a and b trade every other sample
+            val swapped = order.toMutableList()
+            java.util.Collections.swap(swapped, 2, 3)
+            if (step % 2 == 0) java.util.Collections.swap(swapped, 0, 1)
+            order = swapped
+            controller.applyProcesses(sample(*order.toTypedArray()))
+            val shown = names()
+            assertEquals(order.toSet(), shown.toSet())
+            order.forEachIndexed { host, name -> assertTrue("$name off by more than 2 slots", kotlin.math.abs(shown.indexOf(name) - host) <= 2) }
+        }
+    }
+
     private fun names() = controller.state.processRows.map { it.item.name }
     private fun sample(vararg names: String) = ProcessesMessage(
         sampledAtUnixMs = now,

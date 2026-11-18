@@ -11,10 +11,11 @@ internal fun rateText(value: Double?): String = when {
     else -> String.format(Locale.getDefault(), "%.1f KB/s", value / 1_000)
 }
 
-internal fun memoryText(value: Long?): String = when {
+/** Binary units, like the Task Manager's Memory column (which prints them as MB/GB): 1 MiB = 1,048,576 bytes. */
+internal fun memoryText(value: Long?, locale: Locale = Locale.getDefault()): String = when {
     value == null -> METRIC_UNAVAILABLE
-    value >= 1_000_000_000 -> String.format(Locale.getDefault(), "%.1f GB", value / 1_000_000_000.0)
-    else -> String.format(Locale.getDefault(), "%.0f MB", value / 1_000_000.0)
+    value >= 1L shl 30 -> String.format(locale, "%.1f GiB", value / (1L shl 30).toDouble())
+    else -> String.format(locale, "%.0f MiB", value / (1L shl 20).toDouble())
 }
 
 internal fun clockText(unixMs: Long, seconds: Boolean = false): String =
