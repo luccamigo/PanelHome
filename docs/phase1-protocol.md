@@ -27,7 +27,7 @@ Não são enviados IP, MAC nem caminhos. `sampledAtUnixMs` usa relógio do host;
 `pid`, `startTimeUtcTicks`, `cpuPercent`, `memoryBytes` são anuláveis. Dono = `current_user`, `other_user`,
 `system` ou `unknown`. Sem leitura: métricas null e protegido. CPU normalizada por núcleos lógicos,
 primeira amostra null. PID + início identificam o processo. Não há caminhos, comandos, usuário/SID nem ícones nesta etapa.
-Agrupados têm PID/início null, count somado e protected true. Top 15 pela ordem escolhida, nulls ao fim.
+Agrupados têm PID/início null, count somado e protected true. Top 15 pela ordem escolhida, nulls ao fim. Com a feature aditiva `processes_full_v1` (anunciada pelo tablet e confirmada pelo host) a lista vai até 250 processos, como o Gerenciador de Tarefas: CPU e memória privada vêm do snapshot do kernel (NtQuerySystemInformation), então processos sem permissão de handle também têm valores; em grupos, um membro ilegível não zera o grupo.
 
 - Escolha de ordenação/agrupamento (a próxima amostra reflete em até 2 s):
 

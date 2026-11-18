@@ -411,7 +411,7 @@ object PanelProtocolJson {
 
     private fun decodeProcesses(json: JSONObject): ProcessesMessage {
         val items = json.getJSONArray("items")
-        if (items.length() > 15) throw JSONException("Too many processes")
+        if (items.length() > PanelProtocol.MAX_PROCESS_ITEMS) throw JSONException("Too many processes")
         return ProcessesMessage(
             sampledAtUnixMs = json.positiveLong("sampledAtUnixMs"),
             sort = ProcessSort.fromWire(json.getString("sort")),

@@ -31,6 +31,85 @@ internal sealed class WindowsComputerStatsSource : IComputerStatsSource
 
     public IReadOnlyList<ProcessCounter> ReadProcesses()
     {
+        var snapshot = ReadKernelSnapshot();
+        return snapshot is null ? ReadProcessesWithHandles() : ReadProcessesFromSnapshot(snapshot);
+    }
+
+    /// <summary>
+    /// Same source as the Task Manager: one NtQuerySystemInformation snapshot gives CPU time and private working set
+    /// for every process, including the ones whose handle cannot be opened. Handles are only used for owner/protection.
+    /// </summary>
+    private static IReadOnlyList<ProcessCounter> ReadProcessesFromSnapshot(IReadOnlyList<KernelProcess> snapshot)
+    {
+        var counters = new List<ProcessCounter>(snapshot.Count);
+        using var current = Process.GetCurrentProcess();
+        using var identity = WindowsIdentity.GetCurrent();
+        foreach (var entry in snapshot)
+        {
+            var owner = "unknown";
+            var isProtected = true;
+            try
+            {
+                using var process = Process.GetProcessById(entry.Pid);
+                owner = ReadOwner(process, identity.User, current.SessionId);
+                isProtected = owner != "current_user" || IsProtected(process, entry.Name);
+            }
+            catch (ArgumentException) { continue; } // exited since the snapshot
+            catch (Exception error) when (error is InvalidOperationException or Win32Exception or UnauthorizedAccessException or System.Security.SecurityException) { }
+            counters.Add(new(entry.Name, entry.Pid, entry.StartTicks, entry.CpuSeconds, entry.PrivateWorkingSetBytes, owner, isProtected));
+        }
+        return counters;
+    }
+
+    internal sealed record KernelProcess(int Pid, string Name, long? StartTicks, double CpuSeconds, long PrivateWorkingSetBytes);
+
+    // SYSTEM_PROCESS_INFORMATION, 64-bit layout.
+    internal static IReadOnlyList<KernelProcess>? ReadKernelSnapshot()
+    {
+        if (IntPtr.Size != 8) return null;
+        var size = 1 << 20;
+        for (var attempt = 0; attempt < 8; attempt++)
+        {
+            var buffer = Marshal.AllocHGlobal(size);
+            try
+            {
+                var status = NtQuerySystemInformation(5 /* SystemProcessInformation */, buffer, size, out var needed);
+                if (status == unchecked((int)0xC0000004) /* STATUS_INFO_LENGTH_MISMATCH */) { size = Math.Max(size * 2, needed + (1 << 16)); continue; }
+                if (status < 0) return null;
+                var result = new List<KernelProcess>();
+                for (long offset = 0; ;)
+                {
+                    var at = buffer + (nint)offset;
+                    var next = Marshal.ReadInt32(at);
+                    var pid = (int)Marshal.ReadIntPtr(at, 80);
+                    if (pid != 0)
+                    {
+                        var privateWs = Marshal.ReadInt64(at, 8);
+                        var created = Marshal.ReadInt64(at, 32);
+                        var cpu100ns = Marshal.ReadInt64(at, 40) + Marshal.ReadInt64(at, 48);
+                        var length = (ushort)Marshal.ReadInt16(at, 56);
+                        var text = length == 0 ? "" : Marshal.PtrToStringUni(Marshal.ReadIntPtr(at, 64), length / 2) ?? "";
+                        if (text.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) text = text[..^4];
+                        var name = pid == 4 ? "System" : text.Length == 0 ? $"PID {pid}" : CleanName(text);
+                        long? start = created > 0 && created < 2_650_467_743_990_000_000L ? DateTime.FromFileTimeUtc(created).Ticks : null;
+                        result.Add(new(pid, name, start, cpu100ns / 1e7, Math.Max(0, privateWs)));
+                    }
+                    if (next == 0) break;
+                    offset += next;
+                }
+                return result;
+            }
+            catch (Exception error) when (error is ArgumentException or OverflowException) { return null; }
+            finally { Marshal.FreeHGlobal(buffer); }
+        }
+        return null;
+    }
+
+    [DllImport("ntdll.dll")]
+    private static extern int NtQuerySystemInformation(int infoClass, IntPtr buffer, int length, out int returned);
+
+    private IReadOnlyList<ProcessCounter> ReadProcessesWithHandles()
+    {
         var counters = new List<ProcessCounter>();
         Process[] processes;
         try { processes = Process.GetProcesses(); }
@@ -41,13 +120,16 @@ internal sealed class WindowsComputerStatsSource : IComputerStatsSource
         {
             using (process)
             {
+                if (process.Id == 0) continue; // "System Idle Process": the Task Manager shows it only as idle CPU, not as a row.
                 string name = $"PID {process.Id}";
+                long? memory = null;
                 try
                 {
                     name = CleanName(process.ProcessName);
+                    // Memory comes from the process snapshot, so it is still readable for processes whose handle is denied.
+                    memory = ReadMemoryBytes(process);
                     var start = process.StartTime.ToUniversalTime().Ticks;
                     var cpu = process.TotalProcessorTime.TotalSeconds;
-                    var memory = process.WorkingSet64;
                     var owner = ReadOwner(process, identity.User, current.SessionId);
                     var isProtected = owner != "current_user" || IsProtected(process, name);
                     counters.Add(new(name, process.Id, start, cpu, memory, owner, isProtected));
@@ -55,12 +137,51 @@ internal sealed class WindowsComputerStatsSource : IComputerStatsSource
                 catch (InvalidOperationException) { /* Process exited between enumeration and reading. */ }
                 catch (Exception error) when (error is Win32Exception or UnauthorizedAccessException or System.Security.SecurityException)
                 {
-                    counters.Add(new(name, process.Id, null, null, null, "unknown", true));
+                    counters.Add(new(name, process.Id, null, null, memory, "unknown", true));
                 }
             }
         }
         return counters;
     }
+
+    /// <summary>
+    /// Task Manager's "Memory" column is the private working set. Falls back to the snapshot working set
+    /// (which includes shared pages) when the process cannot be opened.
+    /// </summary>
+    internal static long? ReadMemoryBytes(Process process)
+    {
+        try
+        {
+            using var handle = OpenProcess(0x1000 /* PROCESS_QUERY_LIMITED_INFORMATION */, false, (uint)process.Id);
+            if (!handle.IsInvalid)
+            {
+                var counters = new ProcessMemoryCountersEx2 { Size = (uint)Marshal.SizeOf<ProcessMemoryCountersEx2>() };
+                if (GetProcessMemoryInfo(handle, ref counters, counters.Size) && counters.PrivateWorkingSetSize <= long.MaxValue)
+                    return (long)counters.PrivateWorkingSetSize;
+            }
+        }
+        catch (Exception error) when (error is Win32Exception or EntryPointNotFoundException) { }
+        try { return process.WorkingSet64; }
+        catch (Exception error) when (error is InvalidOperationException or Win32Exception) { return null; }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ProcessMemoryCountersEx2
+    {
+        public uint Size;
+        public uint PageFaultCount;
+        public nuint PeakWorkingSetSize, WorkingSetSize, QuotaPeakPagedPoolUsage, QuotaPagedPoolUsage,
+            QuotaPeakNonPagedPoolUsage, QuotaNonPagedPoolUsage, PagefileUsage, PeakPagefileUsage,
+            PrivateUsage, PrivateWorkingSetSize;
+        public ulong SharedCommitUsage;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern SafeProcessHandle OpenProcess(uint access, [MarshalAs(UnmanagedType.Bool)] bool inherit, uint pid);
+
+    [DllImport("kernel32.dll", EntryPoint = "K32GetProcessMemoryInfo", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetProcessMemoryInfo(SafeProcessHandle process, ref ProcessMemoryCountersEx2 counters, uint size);
 
     internal static string ReadOwner(Process process, SecurityIdentifier? currentUser, int currentSession)
     {

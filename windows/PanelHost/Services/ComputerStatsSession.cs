@@ -3,7 +3,7 @@ using PanelHost.Protocol;
 
 namespace PanelHost.Services;
 
-internal sealed class ComputerStatsSession(bool network, bool processes, IComputerStatsSource source)
+internal sealed class ComputerStatsSession(bool network, bool processes, IComputerStatsSource source, bool fullProcessList = false)
 {
     private readonly NetworkRateSampler _network = new();
     private readonly ProcessRateSampler _processes = new(Environment.ProcessorCount);
@@ -32,7 +32,7 @@ internal sealed class ComputerStatsSession(bool network, bool processes, IComput
         if (processes && seconds >= _nextProcesses)
         {
             _nextProcesses = seconds + 1.9; // The caller ticks once a second; tolerate scheduler jitter.
-            var sample = _processes.Sample(source.ReadProcesses(), seconds, now, Volatile.Read(ref _options));
+            var sample = _processes.Sample(source.ReadProcesses(), seconds, now, Volatile.Read(ref _options), fullProcessList ? ProcessListOptions.FullListLimit : ProcessListOptions.LegacyLimit);
             Volatile.Write(ref _offered, sample.Items.Where(x => x.Pid is not null && x.StartTimeUtcTicks is not null && !x.Protected)
                 .Select(x => (x.Pid!.Value, x.StartTimeUtcTicks!.Value)).ToHashSet());
             Volatile.Write(ref _listedProtected, sample.Items.Where(x => x.Pid is not null && x.StartTimeUtcTicks is not null && x.Protected)

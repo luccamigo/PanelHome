@@ -44,6 +44,9 @@ public static class ProtocolFeatures
     public const string StreamDeck = "stream_deck";
     public const string LoopMedia = "loop_media";
     public const string ForegroundPresents = "foreground_presents_v1";
+
+    /// <summary>Additive: the client accepts up to <c>ProcessListOptions.FullListLimit</c> processes; without it the host keeps the old top 15.</summary>
+    public const string ProcessesFull = "processes_full_v1";
 }
 
 public enum MediaCommand

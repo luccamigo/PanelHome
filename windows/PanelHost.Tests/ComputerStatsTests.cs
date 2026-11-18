@@ -48,6 +48,46 @@ public sealed class ComputerStatsTests
     }
 
     [TestMethod]
+    public void Full_process_list_returns_every_process_up_to_the_cap_and_legacy_tablets_keep_fifteen()
+    {
+        var counters = Enumerable.Range(1, 300).Select(i => new ProcessCounter("p" + i, i, i, i, i * 100, "current_user", false)).ToArray();
+        Assert.AreEqual(15, new ProcessRateSampler(1).Sample(counters, 0, 0, new()).Items.Count);
+        Assert.AreEqual(250, new ProcessRateSampler(1).Sample(counters, 0, 0, new(), ProcessListOptions.FullListLimit).Items.Count);
+        Assert.AreEqual(120, new ProcessRateSampler(1).Sample(counters.Take(120).ToArray(), 0, 0, new(), ProcessListOptions.FullListLimit).Items.Count);
+    }
+
+    [TestMethod]
+    public void Grouped_row_keeps_readable_members_when_one_member_is_denied_or_has_no_cpu_baseline_yet()
+    {
+        var sampler = new ProcessRateSampler(1);
+        ProcessCounter[] Counters(double cpu) =>
+        [
+            new("browser", 1, 1, cpu, 1000, "current_user", false),
+            new("browser", 2, 2, cpu, 2000, "current_user", false),
+            new("browser", 3, null, null, 500, "unknown", true), // denied: memory known, CPU unknown
+        ];
+        var first = sampler.Sample(Counters(0), 0, 0, new("cpu", true)).Items.Single();
+        Assert.IsNull(first.CpuPercent); // no baseline for anyone yet
+        Assert.AreEqual(3500, first.MemoryBytes);
+        var second = sampler.Sample(Counters(1), 2, 0, new("cpu", true)).Items.Single();
+        Assert.AreEqual(100, second.CpuPercent); // 2 x 50% of one logical processor, capped at 100
+        Assert.AreEqual(3, second.Count);
+        Assert.AreEqual(3500, second.MemoryBytes);
+    }
+
+    [TestMethod]
+    public void Live_process_snapshot_covers_the_running_processes_like_the_task_manager()
+    {
+        var expected = System.Diagnostics.Process.GetProcesses().Where(p => p.Id != 0).Select(p => p.Id).ToHashSet();
+        var read = new WindowsComputerStatsSource().ReadProcesses();
+        var listed = read.Select(p => p.Pid).ToHashSet();
+        var missing = expected.Count(id => !listed.Contains(id));
+        Assert.IsTrue(missing <= Math.Max(5, expected.Count / 20), $"{missing} of {expected.Count} processes missing");
+        Assert.IsTrue(read.Count(p => p.MemoryBytes is > 0) >= read.Count * 0.9, "memory must be present even for processes that deny access");
+        Assert.IsTrue(read.Any(p => p.Pid == Environment.ProcessId && p.MemoryBytes is > 0 && p.CpuSeconds is not null));
+    }
+
+    [TestMethod]
     public void Processes_sort_top_fifteen_group_and_keep_unreadable_values_absent()
     {
         var sampler = new ProcessRateSampler(1);

@@ -119,6 +119,7 @@ internal sealed class PanelClientSession
             if (supportsForegroundPresents) negotiatedFeatures.Add(ProtocolFeatures.ForegroundPresents);
             var supportsComputerStats = hello.SupportsFeature(ProtocolFeatures.ComputerStats);
             var supportsProcesses = hello.SupportsFeature(ProtocolFeatures.Processes);
+            var supportsFullProcessList = supportsProcesses && hello.SupportsFeature(ProtocolFeatures.ProcessesFull);
             var supportsNotices = _notices is not null && hello.SupportsFeature("local_notices");
             if (supportsNotices) negotiatedFeatures.Add("local_notices");
             if (_permissions is not null && hello.SupportsFeature("claude_permissions"))
@@ -127,9 +128,10 @@ internal sealed class PanelClientSession
                 permissionGeneration = _permissions.Connect();
             }
             var computer = supportsComputerStats || supportsProcesses
-                ? new ComputerStatsSession(supportsComputerStats, supportsProcesses, _computerStatsSource()) : null;
+                ? new ComputerStatsSession(supportsComputerStats, supportsProcesses, _computerStatsSource(), supportsFullProcessList) : null;
             if (supportsComputerStats) negotiatedFeatures.Add(ProtocolFeatures.ComputerStats);
             if (supportsProcesses) negotiatedFeatures.Add(ProtocolFeatures.Processes);
+            if (supportsFullProcessList) negotiatedFeatures.Add(ProtocolFeatures.ProcessesFull);
             if (supportsArtwork) negotiatedFeatures.Add(ProtocolFeatures.MediaArtwork);
             if (supportsVolume) negotiatedFeatures.Add(ProtocolFeatures.Volume);
             if (supportsDesktop) negotiatedFeatures.Add(ProtocolFeatures.Desktop);
@@ -506,6 +508,7 @@ internal sealed class PanelClientSession
         }
 
         if (hello.SupportsFeature(ProtocolFeatures.ForegroundPresents)) features.Add(ProtocolFeatures.ForegroundPresents);
+        if (hello.SupportsFeature(ProtocolFeatures.ProcessesFull)) features.Add(ProtocolFeatures.ProcessesFull);
 
         if (_loopMediaService is not null && hello.SupportsFeature(ProtocolFeatures.LoopMedia))
             features.Add(ProtocolFeatures.LoopMedia);

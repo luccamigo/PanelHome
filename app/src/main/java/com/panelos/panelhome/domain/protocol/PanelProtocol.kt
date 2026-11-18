@@ -25,6 +25,9 @@ object PanelProtocol {
     /** Additive: without it on both sides no `loop_media.*` message is exchanged. */
     const val FEATURE_LOOP_MEDIA = "loop_media"
     const val FEATURE_FOREGROUND_PRESENTS = "foreground_presents_v1"
+    /** Additive: the host may send up to [MAX_PROCESS_ITEMS] processes instead of the top 15. */
+    const val FEATURE_PROCESSES_FULL = "processes_full_v1"
+    const val MAX_PROCESS_ITEMS = 250
 
     val CLIENT_FEATURES = listOf(
         FEATURE_MEDIA_ARTWORK,
@@ -38,6 +41,7 @@ object PanelProtocol {
         FEATURE_CLAUDE_PERMISSIONS,
         FEATURE_LOOP_MEDIA,
         FEATURE_FOREGROUND_PRESENTS,
+        FEATURE_PROCESSES_FULL,
     )
 }
 
@@ -257,6 +261,7 @@ object StreamDeckErrorCode {
     const val BUTTON_DISABLED = "button_disabled"
     const val ACTION_NOT_CONFIGURED = "action_not_configured"
     const val APPLICATION_NOT_FOUND = "application_not_found"
+    const val SCRIPT_FAILED = "script_failed"
 }
 
 internal fun DesktopStatus.toWireValue(): String = when (this) {

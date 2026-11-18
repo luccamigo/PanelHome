@@ -8,6 +8,10 @@ internal sealed record ProcessCounter(string Name, int Pid, long? StartTimeUtcTi
 
 internal sealed record ProcessListOptions(string Sort = "cpu", bool Grouped = false)
 {
+    /// <summary>Old tablets reject more than 15 items; tablets announcing processes_full_v1 accept the full list.</summary>
+    internal const int LegacyLimit = 15;
+    internal const int FullListLimit = 250;
+
     internal static bool TryCreate(string? sort, bool? grouped, out ProcessListOptions options)
     {
         options = new();
@@ -46,7 +50,7 @@ internal sealed class ProcessRateSampler(int logicalProcessors)
     private Dictionary<(int, long?), ProcessCounter> _previous = [];
     private double? _previousSeconds;
 
-    internal ProcessesMessage Sample(IReadOnlyList<ProcessCounter> counters, double seconds, long unixMs, ProcessListOptions options)
+    internal ProcessesMessage Sample(IReadOnlyList<ProcessCounter> counters, double seconds, long unixMs, ProcessListOptions options, int limit = ProcessListOptions.LegacyLimit)
     {
         var elapsed = seconds - _previousSeconds;
         var items = counters.Select(current =>
@@ -65,14 +69,15 @@ internal sealed class ProcessRateSampler(int logicalProcessors)
         {
             selected = items.GroupBy(x => x.Name, StringComparer.OrdinalIgnoreCase).Select(group => new ProcessListItem(
                 group.Key, null, null,
-                group.Any(x => x.CpuPercent is null) ? null : group.Sum(x => x.CpuPercent),
-                group.Any(x => x.MemoryBytes is null) ? null : group.Sum(x => x.MemoryBytes),
+                // Like the Task Manager: one member that cannot be read (or has no CPU baseline yet) does not blank the whole group.
+                group.All(x => x.CpuPercent is null) ? null : Math.Min(100, group.Sum(x => x.CpuPercent ?? 0)),
+                group.All(x => x.MemoryBytes is null) ? null : group.Sum(x => x.MemoryBytes ?? 0),
                 group.Select(x => x.Owner).Distinct().Count() == 1 ? group.First().Owner : "unknown", true, group.Count()));
         }
         selected = options.Sort == "memory"
             ? selected.OrderByDescending(x => x.MemoryBytes).ThenBy(x => x.Name, StringComparer.OrdinalIgnoreCase).ThenBy(x => x.Pid)
             : selected.OrderByDescending(x => x.CpuPercent).ThenBy(x => x.Name, StringComparer.OrdinalIgnoreCase).ThenBy(x => x.Pid);
-        return new(unixMs, options.Sort, options.Grouped, selected.Take(15).ToArray());
+        return new(unixMs, options.Sort, options.Grouped, selected.Take(Math.Clamp(limit, 1, ProcessListOptions.FullListLimit)).ToArray());
     }
 }
 

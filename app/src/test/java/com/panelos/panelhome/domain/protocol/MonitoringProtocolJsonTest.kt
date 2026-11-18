@@ -28,6 +28,14 @@ class MonitoringProtocolJsonTest {
         assertEquals(JSONObject(source).toString(), JSONObject(PanelProtocolJson.encode(message)).toString())
     }
 
+    @Test fun fullProcessListIsAnnouncedAndAcceptedUpToTheCap() {
+        assertTrue(PanelProtocol.FEATURE_PROCESSES_FULL in HelloMessage().features)
+        fun list(count: Int) = """{"type":"processes","sampledAtUnixMs":1800000000000,"sort":"memory","grouped":false,"terminateEnabled":false,"items":[""" +
+            (1..count).joinToString(",") { """{"name":"p$it","pid":$it,"startTimeUtcTicks":$it,"cpuPercent":0.5,"memoryBytes":1024,"owner":"current_user","protected":false,"count":1}""" } + "]}"
+        assertEquals(PanelProtocol.MAX_PROCESS_ITEMS, (PanelProtocolJson.decode(list(PanelProtocol.MAX_PROCESS_ITEMS)) as ProcessesMessage).items.size)
+        assertThrows(PanelProtocolException::class.java) { PanelProtocolJson.decode(list(PanelProtocol.MAX_PROCESS_ITEMS + 1)) }
+    }
+
     @Test fun selectionCommandContainsOnlyReadOnlyOptions() {
         val command = CommandMessage(ProcessesOptionsCommand(ProcessSort.MEMORY, true))
         val encoded = PanelProtocolJson.encode(command)
@@ -46,7 +54,7 @@ class MonitoringProtocolJsonTest {
     }
 
     @Test fun oversizedProcessListsAreRejected() {
-        val items = List(16) { ProcessItem("process-$it") }
+        val items = List(PanelProtocol.MAX_PROCESS_ITEMS + 1) { ProcessItem("process-$it") }
         val encoded = PanelProtocolJson.encode(ProcessesMessage(1, items = items))
         assertThrows(PanelProtocolException::class.java) { PanelProtocolJson.decode(encoded) }
     }
