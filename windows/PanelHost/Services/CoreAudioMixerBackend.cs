@@ -16,14 +16,17 @@ internal sealed class CoreAudioMixerBackend : IAudioMixerBackend
     public const string SystemSoundsKey = "system-sounds";
     private const int SessionActive = 1;
     private const int SessionExpired = 2;
+    /// <summary>One refusal may be a passing failure of the Windows audio service.</summary>
+    private const int MaximumRefusals = 3;
+    private static readonly TimeSpan NameTimeout = TimeSpan.FromMilliseconds(100);
     private const uint QueryLimitedInformation = 0x1000;
     private static readonly PropertyKey FriendlyName = new(new("a45c254e-df1c-4efd-8020-67d146a850e0"), 14);
 
-    private readonly ConcurrentDictionary<string, string> _names = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, Task<string>> _names = new(StringComparer.OrdinalIgnoreCase);
     private readonly Lazy<bool> _policyFound = new(DevicePolicy.IsPresent);
-    private volatile bool _policyRefused;
+    private int _policyRefusals;
 
-    public bool CanSwitchDevices => !_policyRefused && _policyFound.Value;
+    public bool CanSwitchDevices => Volatile.Read(ref _policyRefusals) < MaximumRefusals && _policyFound.Value;
 
     public MixerSnapshot Read()
     {
@@ -108,11 +111,12 @@ internal sealed class CoreAudioMixerBackend : IAudioMixerBackend
             DevicePolicy.SetDefault(endpointId, roles);
             if (Default(CoreAudioRole.Console) != endpointId)
                 throw new InvalidOperationException("Windows kept the previous default device.");
+            Volatile.Write(ref _policyRefusals, 0);
         }
         catch when (IsActive(flow))
         {
             // The device is still there, so it is the switch itself that Windows refused.
-            _policyRefused = true;
+            Interlocked.Increment(ref _policyRefusals);
             throw;
         }
     }
@@ -170,7 +174,7 @@ internal sealed class CoreAudioMixerBackend : IAudioMixerBackend
         CoreAudioHResult.ThrowIfFailed(control.GetProcessId(out var processId));
         if (processId == 0) return null;
         if (ExecutablePath(processId) is { } path)
-            return (path.ToLowerInvariant(), _names.GetOrAdd(path, ReadProgramName));
+            return (path.ToLowerInvariant(), ProgramName(path));
         try
         {
             using var process = Process.GetProcessById((int)processId);
@@ -182,6 +186,17 @@ internal sealed class CoreAudioMixerBackend : IAudioMixerBackend
         }
     }
 
+    /// <summary>A program on a network drive that is gone must not hold the reading: the file name serves meanwhile.</summary>
+    private string ProgramName(string path)
+    {
+        if (!_names.TryGetValue(path, out var name))
+        {
+            name = _names.GetOrAdd(path, static path => Task.Run(() => ReadProgramName(path)));
+            name.Wait(NameTimeout);
+        }
+        return name.IsCompletedSuccessfully ? name.Result : Path.GetFileNameWithoutExtension(path);
+    }
+
     private static string ReadProgramName(string path)
     {
         try
@@ -189,7 +204,7 @@ internal sealed class CoreAudioMixerBackend : IAudioMixerBackend
             var description = FileVersionInfo.GetVersionInfo(path).FileDescription?.Trim();
             if (!string.IsNullOrEmpty(description)) return description;
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
         {
         }
         return Path.GetFileNameWithoutExtension(path);
@@ -326,8 +341,9 @@ internal sealed class CoreAudioMixerBackend : IAudioMixerBackend
                 Use(_ => { });
                 return true;
             }
-            catch (Exception exception) when (exception is COMException or InvalidCastException)
+            catch (Exception)
             {
+                // Whatever the reason, "access denied" included, only the switch goes away.
                 return false;
             }
         }

@@ -10,6 +10,8 @@ using PanelHost.Services;
 using PanelHost.Security.Wifi;
 using PanelHost.Transport;
 using PanelHost.Video;
+using PanelOS.Windows;
+using PanelOS.Windows.Host;
 
 namespace PanelHost.Hosting;
 
@@ -95,13 +97,37 @@ internal static class PanelHostApplication
         try
         {
             using var host = BuildHost(options);
-            await host.RunAsync(cancellationToken).ConfigureAwait(false);
+            await RunUntilStopSignalAsync(host, cancellationToken).ConfigureAwait(false);
             return Environment.ExitCode;
         }
         catch (ArgumentException exception)
         {
             Console.Error.WriteLine($"[PanelHost] {exception.Message}");
             return CommandLineErrorExitCode;
+        }
+    }
+
+    /// <summary>Runs the host until it ends or the Control Center asks it to, disposing every service either way.</summary>
+    internal static async Task RunUntilStopSignalAsync(IHost host, CancellationToken cancellationToken)
+    {
+        using var stopSignal = PanelHostStopSignal.Create();
+        using var stopping = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var wait = ThreadPool.RegisterWaitForSingleObject(
+            stopSignal, (_, _) => stopping.Cancel(), null, Timeout.Infinite, executeOnlyOnce: true);
+        try
+        {
+            await host.RunAsync(stopping.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (
+            stopping.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            // Asked to end while it was still starting.
+        }
+        finally
+        {
+            // Waits for a running callback, which still uses the source above.
+            using var unregistered = new ManualResetEvent(false);
+            if (wait.Unregister(unregistered)) unregistered.WaitOne(TimeSpan.FromSeconds(1));
         }
     }
 
@@ -205,7 +231,8 @@ internal static class PanelHostApplication
 
         services.AddSingleton(provider => new AudioMixerService(
             new CoreAudioMixerBackend(),
-            provider.GetRequiredService<ILogger<AudioMixerService>>()));
+            provider.GetRequiredService<ILogger<AudioMixerService>>(),
+            journalPath: PanelOSPaths.OpenMicrophonesFile));
 
         services.AddSingleton<IPanelTransport>(provider =>
             options.Transport == PanelHostTransportKind.Usb

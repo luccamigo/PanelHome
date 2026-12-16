@@ -25,6 +25,10 @@ public static class PanelOSPaths
     public static string ControlCenterSettingsFile { get; } =
         Path.Combine(LocalDataDirectory, "control-center.json");
 
+    /// <summary>Microphones the audio mixer opened and has not closed yet. Absent most of the time.</summary>
+    public static string OpenMicrophonesFile { get; } =
+        Path.Combine(LocalDataDirectory, "open-microphones.json");
+
     /// <summary>Button images, addressed by icon id.</summary>
     public static string IconCacheDirectory { get; } =
         Path.Combine(LocalDataDirectory, "icons");

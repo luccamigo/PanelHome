@@ -70,6 +70,8 @@ public sealed class WindowsPanelHostProcessController : IPanelHostProcessControl
 
     private sealed class WindowsPanelHostProcess : IPanelHostProcess
     {
+        /// <summary>Part of the stop timeout the host has to end by itself.</summary>
+        private const double GracefulShare = 0.6;
         private readonly Process _process;
         private int _outputStarted;
 
@@ -144,11 +146,17 @@ public sealed class WindowsPanelHostProcessController : IPanelHostProcessControl
                 return true;
             }
 
+            var started = Stopwatch.GetTimestamp();
+            if (PanelHostStopSignal.TrySend(Id) &&
+                await WaitForExitAsync(timeout * GracefulShare, cancellationToken).ConfigureAwait(false))
+            {
+                return true;
+            }
+
             try
             {
-                // PanelHost runs without a console window here, so there is no
-                // Ctrl+C to send and no window to close: the owned process is
-                // ended directly, together with anything it started.
+                // It did not listen or did not finish in time: end it
+                // directly, together with anything it started.
                 _process.Kill(entireProcessTree: true);
             }
             catch (Exception exception) when (
@@ -159,6 +167,14 @@ public sealed class WindowsPanelHostProcessController : IPanelHostProcessControl
                 return HasExited;
             }
 
+            var remaining = timeout - Stopwatch.GetElapsedTime(started);
+            return await WaitForExitAsync(
+                remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero,
+                cancellationToken).ConfigureAwait(false);
+        }
+
+        private async Task<bool> WaitForExitAsync(TimeSpan timeout, CancellationToken cancellationToken)
+        {
             using var timeoutSource = new CancellationTokenSource(timeout);
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(
                 timeoutSource.Token,

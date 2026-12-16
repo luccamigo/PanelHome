@@ -22,6 +22,7 @@ namespace PanelHost.Server;
 
 internal sealed class PanelClientSession
 {
+    private const int AudioMixerCommandCapacity = 64;
     private static readonly TimeSpan HandshakeTimeout = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan TelemetryInterval = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan DesktopOperationTeardownTimeout =
@@ -224,6 +225,15 @@ internal sealed class PanelClientSession
                     SingleReader = true,
                     SingleWriter = false,
                 });
+            // Commands run apart from the receive loop: a slow Windows audio service
+            // must not delay pings, media keys or touch.
+            var audioMixerCommands = Channel.CreateBounded<Func<Task>>(
+                new BoundedChannelOptions(AudioMixerCommandCapacity)
+                {
+                    FullMode = BoundedChannelFullMode.Wait,
+                    SingleReader = true,
+                    SingleWriter = true,
+                });
             void OnAudioMixerChanged(object? sender, EventArgs args) =>
                 audioMixerStates.Writer.TryWrite(0);
 
@@ -264,6 +274,7 @@ internal sealed class PanelClientSession
             Task? streamDeckSenderTask = null;
             Task? loopMediaSenderTask = null;
             Task? audioMixerSenderTask = null;
+            Task? audioMixerCommandTask = null;
             var audioMixerLease = supportsAudioMixer ? new object() : null;
 
             try
@@ -328,7 +339,7 @@ internal sealed class PanelClientSession
                     supportsTouch,
                     supportsStreamDeck,
                     supportsLoopMedia,
-                    audioMixerLease,
+                    audioMixerLease is null ? null : new(audioMixerLease, audioMixerCommands.Writer),
                     desktopCommands.Writer,
                     sessionCancellation.Token);
                 telemetryTask = SendTelemetryAsync(
@@ -373,6 +384,9 @@ internal sealed class PanelClientSession
                         audioMixerLease,
                         audioMixerStates.Reader,
                         sessionCancellation.Token);
+                    audioMixerCommandTask = RunAudioMixerCommandsAsync(
+                        audioMixerCommands.Reader,
+                        sessionCancellation.Token);
                 }
 
                 if (supportsStreamDeck)
@@ -395,6 +409,7 @@ internal sealed class PanelClientSession
                         streamDeckSenderTask,
                         loopMediaSenderTask,
                         audioMixerSenderTask,
+                        audioMixerCommandTask,
                     }
                         .OfType<Task>());
             }
@@ -455,7 +470,8 @@ internal sealed class PanelClientSession
                     desktopSenderTask,
                     streamDeckSenderTask,
                     loopMediaSenderTask,
-                    audioMixerSenderTask);
+                    audioMixerSenderTask,
+                    audioMixerCommandTask);
 
                 _logger.LogInformation(
                     "PanelHome control session disconnected; session={Session}",
@@ -596,7 +612,7 @@ internal sealed class PanelClientSession
         bool supportsTouch,
         bool supportsStreamDeck,
         bool supportsLoopMedia,
-        object? audioMixerLease,
+        AudioMixerCommands? audioMixer,
         ChannelWriter<DesktopCommand> desktopCommands,
         CancellationToken cancellationToken)
     {
@@ -632,7 +648,7 @@ internal sealed class PanelClientSession
                         supportsTouch,
                         supportsStreamDeck,
                         supportsLoopMedia,
-                        audioMixerLease,
+                        audioMixer,
                         desktopCommands,
                         cancellationToken);
                     break;
@@ -658,7 +674,7 @@ internal sealed class PanelClientSession
         bool supportsTouch,
         bool supportsStreamDeck,
         bool supportsLoopMedia,
-        object? audioMixerLease,
+        AudioMixerCommands? audioMixer,
         ChannelWriter<DesktopCommand> desktopCommands,
         CancellationToken cancellationToken)
     {
@@ -668,6 +684,12 @@ internal sealed class PanelClientSession
             command = PanelJson.Deserialize<CommandMessage>(line);
         }
         catch (JsonException)
+        {
+            await SendErrorAsync(connection, ErrorCodes.InvalidMessage, cancellationToken);
+            return;
+        }
+
+        if (command.Command is null)
         {
             await SendErrorAsync(connection, ErrorCodes.InvalidMessage, cancellationToken);
             return;
@@ -828,9 +850,9 @@ internal sealed class PanelClientSession
 
         if (command.Command.StartsWith(CommandNames.AudioMixerPrefix, StringComparison.Ordinal))
         {
-            var error = audioMixerLease is null
+            var error = audioMixer is null
                 ? ErrorCodes.UnknownCommand
-                : await HandleAudioMixerCommandAsync(audioMixerLease, command);
+                : QueueAudioMixerCommand(audioMixer, command);
             if (error is not null) await SendErrorAsync(connection, error, cancellationToken);
             return;
         }
@@ -1031,24 +1053,35 @@ internal sealed class PanelClientSession
             await connection.WriteAsync(_audioMixer.GetState(), cancellationToken);
     }
 
-    /// <summary>Returns the protocol error to answer with, or null when the command was well formed.</summary>
-    private async Task<string?> HandleAudioMixerCommandAsync(object lease, CommandMessage command)
+    private static async Task RunAudioMixerCommandsAsync(
+        ChannelReader<Func<Task>> commands,
+        CancellationToken cancellationToken)
     {
+        await foreach (var command in commands.ReadAllAsync(cancellationToken))
+            await command().WaitAsync(cancellationToken);
+    }
+
+    /// <summary>Returns the protocol error to answer with, or null when the command was well formed.</summary>
+    private string? QueueAudioMixerCommand(AudioMixerCommands session, CommandMessage command)
+    {
+        var mixer = _audioMixer!;
+        var lease = session.Lease;
+        var receivedAt = mixer.GetTimestamp();
         var target = AudioMixerProtocolLimits.IsValidId(command.TargetId) ? command.TargetId : null;
-        Task? operation = command switch
+        Func<Task>? operation = command switch
         {
-            { Command: CommandNames.AudioMixerSessionVolume, Value: >= 0 and <= 100 } when target is not null =>
-                _audioMixer!.SetAppVolumeAsync(lease, target, command.Value.Value),
+            { Command: CommandNames.AudioMixerSessionVolume, Value: int volume and >= 0 and <= 100 } when target is not null =>
+                () => mixer.SetAppVolumeAsync(lease, target, volume),
             { Command: CommandNames.AudioMixerSessionMute, Enabled: bool muted } when target is not null =>
-                _audioMixer!.SetAppMuteAsync(lease, target, muted),
+                () => mixer.SetAppMuteAsync(lease, target, muted),
             { Command: CommandNames.AudioMixerSetDefault } when target is not null =>
-                _audioMixer!.SetDefaultDeviceAsync(lease, target),
+                () => mixer.SetDefaultDeviceAsync(lease, target),
             { Command: CommandNames.AudioMixerMicMute, Enabled: bool muted } =>
-                _audioMixer!.SetMicrophoneMuteAsync(lease, muted),
+                () => mixer.SetMicrophoneMuteAsync(lease, muted),
             { Command: CommandNames.AudioMixerTalkMode, Enabled: bool on } =>
-                _audioMixer!.SetTalkModeAsync(lease, on),
+                () => mixer.SetTalkModeAsync(lease, on),
             { Command: CommandNames.AudioMixerTalk, Enabled: bool open } =>
-                _audioMixer!.SetTalkingAsync(lease, open),
+                () => mixer.SetTalkingAsync(lease, open, receivedAt),
             _ => null,
         };
         if (operation is null)
@@ -1059,9 +1092,15 @@ internal sealed class PanelClientSession
                 ? ErrorCodes.InvalidMessage
                 : ErrorCodes.UnknownCommand;
         }
-        await operation;
+        // A full queue means that Windows stopped answering. Losing a command is
+        // safe then: a held microphone closes by its own deadline.
+        if (!session.Queue.TryWrite(operation))
+            _logger.LogWarning("Audio mixer command dropped; Windows audio is not answering");
         return null;
     }
+
+    private sealed record AudioMixerCommands(object Lease, ChannelWriter<Func<Task>> Queue);
+
 
     private static async Task SendStreamDeckLayoutsAsync(
         JsonLineConnection connection,

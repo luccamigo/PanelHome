@@ -34,7 +34,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.isOutOfBounds
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -211,8 +213,8 @@ private fun MicrophoneControls(microphone: AudioMixerMicrophone, actions: AudioA
 }
 
 /**
- * The microphone is open only while a finger is down. Letting go, leaving the
- * page, a cancelled gesture and the app going to the background all close it,
+ * The microphone is open only while a finger is on the button. Letting go,
+ * sliding off it (a new touch is needed to open again), leaving the page, a cancelled gesture and the app going to the background all close it,
  * and PanelHost closes it by itself when the repeats stop coming.
  */
 @Composable
@@ -249,6 +251,7 @@ internal fun TalkButton(talking: Boolean, onTalk: (Boolean) -> Unit) {
                             // Consumed, so a finger that slides does not turn the page.
                             val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id }
                             change?.consume()
+                            if (change?.isOutOfBounds(size, Size.Zero) == true) release()
                         } while (change != null && change.pressed)
                     } finally {
                         release()

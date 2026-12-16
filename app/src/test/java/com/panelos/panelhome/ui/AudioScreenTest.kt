@@ -7,6 +7,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -124,14 +129,53 @@ class AudioScreenTest {
         mixer = sample(talkMode = true, talking = true)
         advance(100)
         shot("audio-falando")
-        // Sliding while talking neither closes the microphone nor turns the page.
-        compose.onNodeWithText("Falando. Solte para fechar").performTouchInput { moveBy(androidx.compose.ui.geometry.Offset(-300f, 0f)) }
-        assertTrue(talk.all { it })
+        compose.onNodeWithText("Falando. Solte para fechar").performTouchInput { moveBy(Offset(30f, 5f)) }
+        advance(TALK_RENEW_MILLIS)
+        assertTrue("Moving inside the button keeps talking.", talk.all { it })
         compose.onRoot().performTouchInput { up() }
         advance(TALK_RENEW_MILLIS * 3)
         assertEquals(false, talk.last())
         assertEquals(1, talk.count { !it })
+    }
+
+    @Test
+    fun slidingOffTheButtonClosesUntilANewTouch() {
+        show(sample(talkMode = true))
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithText("Segure para falar").performTouchInput { down(center) }
+        advance(100)
+        assertEquals(true, talk.last())
+        compose.onRoot().performTouchInput { moveBy(Offset(-600f, 0f)) }
+        advance(TALK_RENEW_MILLIS * 3)
+        assertEquals("Closed before the finger lifts.", false, talk.last())
+        compose.onRoot().performTouchInput { moveBy(Offset(600f, 0f)) }
+        advance(TALK_RENEW_MILLIS * 3)
+        assertEquals("Sliding back does not open.", false, talk.last())
+        compose.onRoot().performTouchInput { up() }
+        advance(TALK_RENEW_MILLIS * 3)
+        assertEquals(1, talk.count { !it })
+        // The page did not turn, and a new touch opens again.
         compose.onNodeWithText("Programas").assertExists()
+        compose.onNodeWithText("Segure para falar").performTouchInput { down(center) }
+        advance(100)
+        assertEquals(true, talk.last())
+        compose.onRoot().performTouchInput { up() }
+        advance(100)
+    }
+
+    @Test
+    fun aVolumeThePcDoesNotConfirmGoesBack() {
+        show(sample())
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithContentDescription("Volume de Spotify").performTouchInput { click(centerRight - Offset(40f, 0f)) }
+        advance(500)
+        compose.onAllNodes(hasProgress(45f)).assertCountEquals(0)
+        advance(2_500)
+        compose.onAllNodes(hasProgress(45f)).assertCountEquals(1)
+    }
+
+    private fun hasProgress(value: Float) = SemanticsMatcher("progress is $value") {
+        it.config.getOrNull(SemanticsProperties.ProgressBarRangeInfo)?.current == value
     }
 
     @Test

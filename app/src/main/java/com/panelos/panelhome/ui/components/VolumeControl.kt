@@ -39,6 +39,10 @@ import com.panelos.panelhome.ui.theme.PanelText
 import com.panelos.panelhome.ui.theme.PanelTextMuted
 import com.panelos.panelhome.ui.theme.PanelType
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
+
+/** How long the PC has to confirm a volume chosen here. */
+private const val CONFIRMATION_MILLIS = 2_000L
 
 /**
  * Master volume on one line: speaker (taps to mute), a 6 dp track, a single
@@ -68,6 +72,14 @@ internal fun VolumeControl(
     LaunchedEffect(authoritative, enabled) {
         if (!enabled || !isDragging) {
             isDragging = false
+            sliderValue = authoritative.toFloat()
+        }
+    }
+    // The PC publishes only changes: when it refused the new value, nothing
+    // arrives, and the control goes back to the value that is really in use.
+    LaunchedEffect(authoritative, sliderValue, isDragging) {
+        if (!isDragging && sliderValue.roundToInt() != authoritative) {
+            delay(CONFIRMATION_MILLIS)
             sliderValue = authoritative.toFloat()
         }
     }

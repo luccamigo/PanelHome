@@ -356,12 +356,12 @@ public sealed class StreamDeckSessionTests
             return bytes;
         }
 
-        private readonly TcpClient _client;
+        internal readonly TcpClient _client;
         private readonly TcpClient _serverClient;
         private readonly CancellationTokenSource _cancellation;
-        private readonly Task _sessionTask;
+        internal readonly Task _sessionTask;
         private readonly StreamReader _reader;
-        private readonly StreamWriter _writer;
+        internal readonly StreamWriter _writer;
         private readonly StreamDeckRuntime _runtime;
         private readonly bool _ownsRuntime;
         private readonly FakeDesktopService _desktopService;

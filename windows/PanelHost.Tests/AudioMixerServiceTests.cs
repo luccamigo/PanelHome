@@ -1,6 +1,9 @@
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Microsoft.Extensions.DependencyInjection;
+using PanelHost.Hosting;
 using PanelHost.Protocol;
 using PanelHost.Services;
+using PanelOS.Windows.Host;
 using Harness = PanelHost.Tests.StreamDeckSessionTests.StreamDeckHarness;
 
 namespace PanelHost.Tests;
@@ -245,6 +248,102 @@ public sealed class AudioMixerServiceTests
     }
 
     [TestMethod]
+    public async Task ChoosingAnInputKeepsTheMicrophoneMuted()
+    {
+        _backend.Microphones = [new("fone", "Fone", true)];
+        _backend.Muted["mesa"] = false;
+        await AttachAsync();
+        await _service.SetDefaultDeviceAsync(_lease, State.Inputs.Single().Id);
+        Assert.IsTrue(_backend.IsMuted("mesa"));
+    }
+
+    [TestMethod]
+    public async Task ATalkCommandThatWaitedTooLongOpensNothing()
+    {
+        await AttachAsync();
+        await _service.SetTalkModeAsync(_lease, true);
+        var receivedAt = _service.GetTimestamp();
+        _time.Advance(AudioMixerService.TalkLease);
+        await _service.SetTalkingAsync(_lease, true, receivedAt);
+        Assert.IsTrue(_backend.IsMuted("mesa"));
+    }
+
+    [TestMethod]
+    public async Task IdsOfOneRunMeanNothingToAnother()
+    {
+        await AttachAsync();
+        await using var other = new AudioMixerService(_backend, time: _time);
+        await other.AttachAsync(_lease, CancellationToken.None);
+        Assert.AreNotEqual(State.Apps.Single().Id, other.GetState().Apps.Single().Id);
+    }
+
+    [TestMethod]
+    public async Task AHostKilledWhileTalkingClosesTheMicrophoneAtTheNextStart()
+    {
+        var journal = Path.Combine(Path.GetTempPath(), $"panelos-{Guid.NewGuid():N}", "open.json");
+        try
+        {
+            // Never told to stop, as when the process is killed.
+            var killed = new AudioMixerService(_backend, time: _time, journalPath: journal);
+            await killed.AttachAsync(_lease, CancellationToken.None);
+            await killed.SetTalkModeAsync(_lease, true);
+            Assert.IsFalse(File.Exists(journal), "Nothing is open yet.");
+            await killed.SetTalkingAsync(_lease, true);
+            Assert.IsFalse(_backend.IsMuted("mesa"));
+            Assert.IsTrue(File.Exists(journal));
+
+            await using var next = new AudioMixerService(_backend, time: _time, journalPath: journal);
+            Assert.IsTrue(await EventuallyAsync(() => _backend.IsMuted("mesa") && !File.Exists(journal)));
+            await killed.DisposeAsync();
+        }
+        finally
+        {
+            Directory.Delete(Path.GetDirectoryName(journal)!, recursive: true);
+        }
+    }
+
+    [TestMethod]
+    public async Task ADamagedJournalDoesNotStopTheHost()
+    {
+        var journal = Path.GetTempFileName();
+        try
+        {
+            await File.WriteAllTextAsync(journal, "{broken");
+            await using var service = new AudioMixerService(_backend, time: _time, journalPath: journal);
+            await service.AttachAsync(_lease, CancellationToken.None);
+            Assert.IsTrue(service.GetState().Available);
+        }
+        finally
+        {
+            File.Delete(journal);
+        }
+    }
+
+    [TestMethod]
+    public async Task TheStopSignalOfTheControlCenterClosesTheMicrophone()
+    {
+        var builder = Microsoft.Extensions.Hosting.Host.CreateApplicationBuilder();
+        builder.Services.AddSingleton(_ => new AudioMixerService(_backend, time: _time));
+        using var host = builder.Build();
+        var mixer = host.Services.GetRequiredService<AudioMixerService>();
+        var run = PanelHostApplication.RunUntilStopSignalAsync(host, CancellationToken.None);
+        await mixer.AttachAsync(_lease, CancellationToken.None);
+        await mixer.SetTalkModeAsync(_lease, true);
+        await mixer.SetTalkingAsync(_lease, true);
+        Assert.IsFalse(_backend.IsMuted("mesa"));
+        Assert.IsTrue(PanelHostStopSignal.TrySend(Environment.ProcessId));
+        await run.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.IsTrue(_backend.IsMuted("mesa"));
+        Assert.IsFalse(PanelHostStopSignal.TrySend(Environment.ProcessId), "Nobody listens any more.");
+    }
+
+    private static async Task<bool> EventuallyAsync(Func<bool> condition)
+    {
+        for (var attempt = 0; attempt < 100 && !condition(); attempt++) await Task.Delay(50);
+        return condition();
+    }
+
+    [TestMethod]
     public async Task SessionNegotiatesExecutesAndClosesTheMicrophoneOnDisconnect()
     {
         var harness = await Harness.StartAsync([ProtocolFeatures.AudioMixer], audioMixer: _service);
@@ -366,6 +465,7 @@ public sealed class AudioMixerServiceTests
 
         public void SetDefaultDevice(string endpointId)
         {
+            if (endpointId == "mesa") return;
             if (RefuseSwitch)
             {
                 CanSwitchDevices = false;
