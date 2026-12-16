@@ -8,3 +8,27 @@
 4. Não inclua segredos, chaves de assinatura (`*.keystore`, `*.jks`), caminhos pessoais
    nem logs com dados do usuário.
 5. Descreva no pull request o que mudou e como foi verificado.
+
+## Dependências
+
+As versões e os hashes de tudo o que o build baixa ficam no repositório. Se algo mudar sem que estes arquivos mudem
+junto, a restauração ou o build para com erro. **Não contorne o erro**: confira a origem do pacote antes de atualizar.
+
+**Windows (NuGet)**: `windows/*/packages.lock.json`, sempre em modo travado. Depois de trocar uma versão de propósito:
+
+```powershell
+dotnet restore windows\PanelOS.sln -p:RestoreLockedMode=false --force-evaluate
+```
+
+**Android (Gradle)**: `gradle/verification-metadata.xml`, com SHA-256. Depois de trocar uma versão de propósito:
+
+```powershell
+.\scripts\update-gradle-verification.ps1
+```
+
+O script acrescenta os hashes novos, inclusive os do `aapt2` do Linux e do macOS, que um PC com Windows não baixa sozinho.
+Entradas de versões antigas não saem sozinhas: apague-as à mão.
+
+Revise o diff desses arquivos no pull request: só devem aparecer pacotes que você pretendia mudar. Ficam fora dessa
+verificação o SDK do .NET (`global.json` aceita a linha 8.0 a partir da 8.0.400), o JDK e o SDK do Android (baixados pelo Gradle/`sdkmanager`) e as
+imagens do Android que o Robolectric baixa só para os testes.
