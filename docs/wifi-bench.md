@@ -234,7 +234,7 @@ ponta (só o caminho de erro com executável inexistente e a análise de sintaxe
 real é a do ensaio. Na primeira execução real no PC do host (Ethernet `192.168.15.4`, sub-rede `192.168.15.0/24`), a
 checagem 4 acusou 18 regras que **não** abrem a porta: 17 `*-In-Allow-ServerCapability` de apps da Store (têm
 `Owner`) e uma `Radmin VPN icmpv4` (protocolo 1, só ICMP). O filtro agora as ignora, e `-SelfTest` (lógica pura, sem
-ler o firewall) prova dezoito exemplos, incluindo esses dois, faixas de portas (`40000-41000`) e regras largas que **devem** continuar acusando:
+ler o firewall) prova vinte e um exemplos, incluindo esses dois, faixas de portas (`40000-41000`) e regras largas que **devem** continuar acusando:
 `powershell -File scripts\wifi-bench-preflight.ps1 -SelfTest`. Os comandos manuais abaixo são os mesmos, para quem preferir conferir um a um.
 
 ```powershell

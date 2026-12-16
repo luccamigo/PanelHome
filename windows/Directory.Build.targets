@@ -3,6 +3,7 @@
   <!--
     Published builds and CI set PanelRequirePinnedPackages=true. A stray property or environment
     variable can then neither turn the locked restore off nor swap the sensor library.
+    This guards against accidents, not against someone who controls the build command: they can omit it.
   -->
   <Target Name="RequirePinnedPackages"
           BeforeTargets="CollectPackageReferences;BeforeBuild"
@@ -10,8 +11,10 @@
     <Error Condition="'$(PanelPinnedRestore)' != 'true' or '$(RestoreLockedMode)' != 'true' or '$(LibreHardwareMonitorLibVersion)' != '$(PanelShippedLibreHardwareMonitorLibVersion)'"
            Text="This build must use the committed packages.lock.json: LibreHardwareMonitorLib $(LibreHardwareMonitorLibVersion) (shipped $(PanelShippedLibreHardwareMonitorLibVersion)), RestoreLockedMode=$(RestoreLockedMode)." />
     <!-- Without a lock file NuGet writes a new one and succeeds, so each project must use its own, already there. -->
-    <Error Condition="'$(RestorePackagesWithLockFile)' != 'true' or '$(RestoreForceEvaluate)' == 'true' or '$(NuGetLockFilePath)' != '' or !Exists('$(MSBuildProjectDirectory)\packages.lock.json')"
-           Text="This build must use $(MSBuildProjectDirectory)\packages.lock.json: missing, or replaced by a property (NuGetLockFilePath=$(NuGetLockFilePath), RestorePackagesWithLockFile=$(RestorePackagesWithLockFile), RestoreForceEvaluate=$(RestoreForceEvaluate))." />
+    <Error Condition="'$(RestorePackagesWithLockFile)' != 'true' or '$(RestoreForceEvaluate)' == 'true' or '$(NuGetLockFilePath)' != '' or ('$(RestoreProjectStyle)' != '' and '$(RestoreProjectStyle)' != 'PackageReference') or !Exists('$(MSBuildProjectDirectory)\packages.lock.json')"
+           Text="This build must use $(MSBuildProjectDirectory)\packages.lock.json: missing, or replaced by a property (NuGetLockFilePath=$(NuGetLockFilePath), RestorePackagesWithLockFile=$(RestorePackagesWithLockFile), RestoreForceEvaluate=$(RestoreForceEvaluate), RestoreProjectStyle=$(RestoreProjectStyle))." />
+    <Error Condition="'$(RestoreSources)' != '' or '$(RestoreConfigFile)' != ''"
+           Text="This build must use the sources in nuget.config (RestoreSources=$(RestoreSources), RestoreConfigFile=$(RestoreConfigFile))." />
   </Target>
 
 </Project>

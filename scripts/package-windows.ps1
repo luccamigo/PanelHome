@@ -37,10 +37,12 @@ try {
     }
 
     foreach ($component in @('PanelOS.ControlCenter', 'PanelHost')) {
+        # Start from an empty output folder, so a DLL left by an older build never reaches the ZIP.
+        $buildDirectory = Join-Path $repo "windows\$component\bin\Release\net8.0-windows10.0.19041.0"
+        if (Test-Path -LiteralPath $buildDirectory) { Remove-Item -LiteralPath $buildDirectory -Recurse -Force }
         dotnet build "windows/$component/$component.csproj" -c Release -p:PanelRequirePinnedPackages=true
         if ($LASTEXITCODE -ne 0) { throw "Release build failed for $component." }
 
-        $buildDirectory = Join-Path $repo "windows\$component\bin\Release\net8.0-windows10.0.19041.0"
         Get-ChildItem -LiteralPath $buildDirectory | ForEach-Object {
             Copy-Item -LiteralPath $_.FullName -Destination $payload -Recurse -Force
         }

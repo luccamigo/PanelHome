@@ -26,6 +26,11 @@
     <NuGetLockFilePath Condition="'$(PanelPinnedRestore)' != 'true'">$(MSBuildProjectDirectory)\obj\packages.compare.lock.json</NuGetLockFilePath>
   </PropertyGroup>
 
+  <!-- The SDK downloads this Windows reference package outside packages.lock.json; pin it so a newer SDK ships the same DLLs. -->
+  <PropertyGroup>
+    <WindowsSdkPackageVersion>10.0.19041.56</WindowsSdkPackageVersion>
+  </PropertyGroup>
+
   <!-- Human-readable diagnostics only; protocol versions remain the contract. -->
   <PropertyGroup>
     <PanelBuildIdentity Condition="'$(PanelBuildIdentity)' == ''">PanelHost/1.0.0</PanelBuildIdentity>

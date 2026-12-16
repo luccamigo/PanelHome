@@ -43,6 +43,13 @@ function Report([string]$level, [string]$text) {
     if ($level -eq 'FAIL') { $script:failed++ }
 }
 
+# The rule's program as one comparable path: variables expanded, "/" and "..\" resolved. Any and System stay as they are.
+function Get-ProgramPath([string]$Program) {
+    $expanded = [Environment]::ExpandEnvironmentVariables($Program)
+    if ($expanded -notmatch '[\\/]') { return $expanded }
+    try { return [IO.Path]::GetFullPath($expanded) } catch { return $expanded }
+}
+
 # True when one LocalPort value ("Any", "40002" or a range such as "40000-41000") covers $Port. Keywords such as
 # RPC or IPHTTPSIn are ports Windows hands to its own services, never the bench port.
 function Test-PortCovered([string]$Value, [int]$Port) {
@@ -96,6 +103,10 @@ if ($SelfTest) {
         if ($got -eq $case.Expect) { Report 'PASS' ("{0}: broad={1}" -f $case.Name, $got) }
         else { Report 'FAIL' ("{0}: expected broad={1}, got {2}" -f $case.Name, $case.Expect, $got) }
     }
+    foreach ($spelling in @('%SystemRoot%\System32\svchost.exe', "$($env:SystemRoot)/System32/svchost.exe", "$($env:SystemRoot)\Temp\..\System32\svchost.exe")) {
+        if ((Get-ProgramPath $spelling) -eq "$($env:SystemRoot)\System32\svchost.exe") { Report 'PASS' "Same program: $spelling" }
+        else { Report 'FAIL' "Not recognized as the same program: $spelling" }
+    }
     if ($failed -eq 0) { Write-Host 'SELFTEST PASS'; exit 0 }
     Write-Host "SELFTEST FAIL: $failed case(s)."; exit 1
 }
@@ -130,7 +141,10 @@ try {
 # 3) Firewall state in force, then existing rules for this executable (any profile, enabled or not).
 try {
     $private = Get-NetFirewallProfile -PolicyStore ActiveStore -Name Private
-    if ("$($private.Enabled)" -eq 'True' -and "$($private.DefaultInboundAction)" -eq 'Block') {
+    $unprotected = @($private.DisabledInterfaceAliases | Where-Object { $_ -and "$_" -ne 'NotConfigured' })
+    if ($unprotected.Count -gt 0) {
+        Report 'FAIL' ("The Private firewall profile is turned off for these interfaces: {0}." -f ($unprotected -join ', '))
+    } elseif ("$($private.Enabled)" -eq 'True' -and "$($private.DefaultInboundAction)" -eq 'Block') {
         Report 'PASS' 'Windows Firewall is on and blocks inbound traffic by default in the Private profile.'
     } else {
         Report 'FAIL' ("Private firewall profile: Enabled={0}, DefaultInboundAction={1}. The bench port would be open to more than the bench rule allows." -f $private.Enabled, $private.DefaultInboundAction)
@@ -141,7 +155,7 @@ try {
     # error, which cannot be told apart from a query that failed.
     $filters = @(Get-NetFirewallApplicationFilter -PolicyStore ActiveStore)
     if ($filters.Count -eq 0) { throw 'Windows returned no firewall rule at all.' }
-    $own = @($filters | Where-Object { [Environment]::ExpandEnvironmentVariables("$($_.Program)") -eq $Executable } | Get-NetFirewallRule)
+    $own = @($filters | Where-Object { (Get-ProgramPath "$($_.Program)") -eq $Executable } | Get-NetFirewallRule)
     if ($own.Count -eq 0) { Report 'PASS' 'No firewall rule exists for this executable.' }
     else {
         Report 'FAIL' ("{0} firewall rule(s) already exist for this executable: {1}. Stop and decide before the window." -f $own.Count, (($own | ForEach-Object { $_.Name }) -join ', '))
