@@ -96,7 +96,10 @@ public sealed class AudioMixerStuckAudioTests
         {
             // The renewals in between would reopen the microphone if they survived the release.
             await harness.SendAsync(index % 2 == 0
-                ? new CommandMessage { Command = CommandNames.AudioMixerTalk, Enabled = true }
+                ? new CommandMessage
+                {
+                    Command = index % 4 == 0 ? CommandNames.AudioMixerTalk : CommandNames.AudioMixerTalkMode, Enabled = true,
+                }
                 : new CommandMessage
                 {
                     Command = CommandNames.AudioMixerSessionMute, TargetId = state.Apps.Single().Id, Enabled = true,
@@ -108,6 +111,12 @@ public sealed class AudioMixerStuckAudioTests
         await Task.Delay(500);
         Assert.AreEqual(1, _backend.Openings);
         Assert.IsTrue(_backend.IsMuted("a"));
+        // A release keeps the mode; leaving it or muting ends it, although the queue dropped the command.
+        var staysInMode = closing == CommandNames.AudioMixerTalk;
+        Assert.AreEqual(staysInMode, _service.GetState().Microphone!.TalkMode);
+        await harness.SendAsync(new CommandMessage { Command = CommandNames.AudioMixerTalk, Enabled = true });
+        await Task.Delay(300);
+        Assert.AreEqual(staysInMode, !_backend.IsMuted("a"));
     }
 
     [TestMethod]
@@ -152,6 +161,18 @@ public sealed class AudioMixerStuckAudioTests
         _backend.Release();
         await Task.WhenAll(opening, closing);
         Assert.AreEqual(1, _backend.Openings);
+        Assert.IsTrue(_backend.IsMuted("a"));
+    }
+
+    [TestMethod]
+    public async Task AMuteRightAfterAFailedReadingStillWorks()
+    {
+        await _service.AttachAsync(this, CancellationToken.None);
+        _backend.FailReads = true;
+        await _service.SetAppMuteAsync(this, "none", true);
+        Assert.IsFalse(_service.GetState().Available);
+        _backend.FailReads = false;
+        await _service.SetMicrophoneMuteAsync(this, true);
         Assert.IsTrue(_backend.IsMuted("a"));
     }
 
@@ -276,6 +297,7 @@ public sealed class AudioMixerStuckAudioTests
         private readonly ManualResetEventSlim _released = new(false);
         private readonly Dictionary<string, bool> _muted = new() { ["a"] = false };
         public volatile bool HangReads;
+        public volatile bool FailReads;
         public volatile bool HangMutes;
         public volatile bool HangOpenings;
         public volatile int Openings;
@@ -300,6 +322,7 @@ public sealed class AudioMixerStuckAudioTests
         public MixerSnapshot Read()
         {
             if (HangReads) _released.Wait();
+            if (FailReads) throw new InvalidOperationException("audio service stopped");
             if (ReadDelay > 0) Thread.Sleep(ReadDelay);
             lock (_muted)
                 return new([new("k", "x", 5, false, true)], [], [],

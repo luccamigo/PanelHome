@@ -1069,7 +1069,9 @@ internal sealed class PanelClientSession
         // Closing the microphone never waits behind a stuck or full queue.
         if (command is { Command: CommandNames.AudioMixerMicMute, Enabled: true })
             mixer.MuteNow(lease);
-        else if (command is { Command: CommandNames.AudioMixerTalk or CommandNames.AudioMixerTalkMode, Enabled: false })
+        else if (command is { Command: CommandNames.AudioMixerTalkMode, Enabled: false })
+            mixer.LeaveTalkMode(lease);
+        else if (command is { Command: CommandNames.AudioMixerTalk, Enabled: false })
             mixer.StopTalking(lease);
         var request = mixer.NoteRequest();
         var target = AudioMixerProtocolLimits.IsValidId(command.TargetId) ? command.TargetId : null;
@@ -1084,11 +1086,12 @@ internal sealed class PanelClientSession
             { Command: CommandNames.AudioMixerMicMute, Enabled: true } => () => mixer.SettleMuteAsync(lease),
             { Command: CommandNames.AudioMixerMicMute, Enabled: false } =>
                 () => mixer.SetMicrophoneMuteAsync(lease, false, request),
-            { Command: CommandNames.AudioMixerTalkMode, Enabled: bool on } =>
-                () => mixer.SetTalkModeAsync(lease, on),
+            { Command: CommandNames.AudioMixerTalkMode, Enabled: true } =>
+                () => mixer.SetTalkModeAsync(lease, true, request),
             { Command: CommandNames.AudioMixerTalk, Enabled: true } =>
                 () => mixer.SetTalkingAsync(lease, true, request),
-            { Command: CommandNames.AudioMixerTalk, Enabled: false } => () => mixer.SettleTalkAsync(lease),
+            { Command: CommandNames.AudioMixerTalk or CommandNames.AudioMixerTalkMode, Enabled: false } =>
+                () => mixer.SettleTalkAsync(lease),
             _ => null,
         };
         if (operation is null)

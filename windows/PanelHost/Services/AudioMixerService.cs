@@ -39,8 +39,8 @@ internal interface IAudioMixerBackend
     void SetDefaultDevice(string endpointId);
 }
 
-/// <summary>When a request to open the microphone arrived, and after how many releases and mutes.</summary>
-internal readonly record struct MicrophoneRequest(long ReceivedAt, long Releases, long Mutes);
+/// <summary>When a request to open the microphone or to enter talk mode arrived, and after how many closings.</summary>
+internal readonly record struct MicrophoneRequest(long ReceivedAt, long Releases, long Mutes, long ModeExits);
 
 /// <summary>
 /// Per-app volume, microphone and default devices for the attached tablet.
@@ -99,6 +99,9 @@ internal sealed class AudioMixerService : IAsyncDisposable
     /// <summary>Counts plain mutes: an unmute that arrived before the last one opens nothing.</summary>
     private long _mutes;
 
+    /// <summary>Counts exits from talk mode: an entry that arrived before the last one is ignored.</summary>
+    private long _modeExits;
+
     /// <summary>Odd while an opening runs, even otherwise: a mute that overlapped one does not count.</summary>
     private long _openings;
 
@@ -135,7 +138,7 @@ internal sealed class AudioMixerService : IAsyncDisposable
     /// <summary>Marks the moment a request to open the microphone arrived.</summary>
     public MicrophoneRequest NoteRequest()
     {
-        lock (_sync) return new(_time.GetTimestamp(), _releases, _mutes);
+        lock (_sync) return new(_time.GetTimestamp(), _releases, _mutes, _modeExits);
     }
 
     /// <summary>Hands the mixer to one session. A previous session loses it, and its talk mode ends.</summary>
@@ -261,6 +264,7 @@ internal sealed class AudioMixerService : IAsyncDisposable
             if (!ReferenceEquals(_owner, lease)) return;
             _mutes++;
             _releases++;
+            _modeExits++;
             MustMuteAll();
         }
         _ = MuteAllAsync();
@@ -269,7 +273,8 @@ internal sealed class AudioMixerService : IAsyncDisposable
     /// <summary>Follows <see cref="MuteNow"/> with a new reading, so that the tablet sees the result.</summary>
     public Task SettleMuteAsync(object lease) => RunAsync(lease, "microphone", () =>
     {
-        // Again, in case the first reading had not arrived yet.
+        // Again, because MuteNow knew no microphone if the last reading had failed.
+        if (_snapshot.Microphones.Count == 0) _snapshot = _backend.Read();
         lock (_sync) MustMuteAll();
         return MuteAllAsync();
     });
@@ -285,16 +290,39 @@ internal sealed class AudioMixerService : IAsyncDisposable
     private string[] MicrophoneIds() => [.. _snapshot.Microphones.Select(microphone => microphone.EndpointId)];
 
     /// <summary>Turning it on mutes the microphone; turning it off leaves it muted.</summary>
-    public Task SetTalkModeAsync(object lease, bool enabled) => RunAsync(lease, "talk mode", async () =>
+    /// <param name="request">When the entry arrived: one that was left since is ignored.</param>
+    public Task SetTalkModeAsync(object lease, bool enabled, MicrophoneRequest? request = null)
+    {
+        if (!enabled)
+        {
+            LeaveTalkMode(lease);
+            return SettleTalkAsync(lease);
+        }
+        var noted = request ?? NoteRequest();
+        return RunAsync(lease, "talk mode", async () =>
+        {
+            lock (_sync)
+            {
+                // The refresh that follows takes over, and mutes, every default microphone.
+                if (ReferenceEquals(_owner, lease) && noted.ModeExits == _modeExits && _snapshot.Microphones.Count > 0)
+                    _talkMode = true;
+            }
+            await MuteAllAsync();
+        });
+    }
+
+    /// <summary>Like <see cref="StopTalking"/>, and no later press opens anything until the mode is chosen again.</summary>
+    public void LeaveTalkMode(object lease)
     {
         lock (_sync)
         {
-            if (!enabled) EndTalkMode();
-            // The refresh that follows takes over, and mutes, every default microphone.
-            else if (ReferenceEquals(_owner, lease) && _snapshot.Microphones.Count > 0) _talkMode = true;
+            if (!ReferenceEquals(_owner, lease)) return;
+            _releases++;
+            _modeExits++;
+            EndTalkMode();
         }
-        await MuteAllAsync();
-    });
+        _ = MuteAllAsync();
+    }
 
     /// <summary>Opens the microphone for a short lease. The tablet repeats the command while the button is held.</summary>
     /// <param name="press">When the press arrived: one that waited too long, or was released since, opens nothing.</param>
