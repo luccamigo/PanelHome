@@ -14,7 +14,8 @@
     3. No firewall rule already exists for the executable.
     4. No enabled inbound Allow rule without a program filter already opens -Port. Rules owned by an AppContainer
        (Owner set: Store apps, "ServerCapability" rules) and rules whose protocol is neither TCP nor Any (for
-       example an ICMP rule) cannot open a TCP port for a classic exe and are ignored; see Test-BroadInboundRule.
+       example an ICMP rule) cannot open a TCP port for a classic exe and are ignored, and so are rules limited to
+       other literal local addresses (for example Tailscale-In); see Test-BroadInboundRule.
     5. INFO: PanelHost processes that must be stopped (with approval) for the window.
 
   Exit code 0 only when every check passes.
@@ -45,8 +46,12 @@ function Report([string]$level, [string]$text) {
 # Program, Protocol and LocalPort. An Owner means an AppContainer / per-package rule (Store apps), which
 # does not apply to a classic exe; Protocol must be TCP (or its number 6) or Any, so an ICMP/UDP rule is not
 # a TCP opening. A live example that must NOT match: "Radmin VPN icmpv4" (Protocol 1, restricted to 26.0.0.0/8).
-function Test-BroadInboundRule($Rule, [int]$Port) {
+function Test-BroadInboundRule($Rule, [int]$Port, [string]$Address) {
     if ($Rule.Owner) { return $false }
+    # Only literal local addresses are excluded; a range, subnet or keyword may still cover the bench address.
+    $parsed = $null
+    $other = @($Rule.LocalAddress | Where-Object { [Net.IPAddress]::TryParse("$_", [ref]$parsed) -and "$_" -ne $Address })
+    if ($other.Count -gt 0 -and $other.Count -eq @($Rule.LocalAddress).Count) { return $false }
     if ($Rule.Program -ne 'Any') { return $false }
     if (@('TCP', '6', 'Any') -notcontains "$($Rule.Protocol)") { return $false }
     return (@($Rule.LocalPort) -contains 'Any') -or (@($Rule.LocalPort) -contains "$Port")
@@ -62,10 +67,14 @@ if ($SelfTest) {
         @{ Name = 'TCP rule for another port';              Rule = @{ Owner = $null; Program = 'Any'; Protocol = 'TCP'; LocalPort = @('8080', '443') }; Expect = $false },
         @{ Name = 'Broad TCP, any port';                    Rule = @{ Owner = $null; Program = 'Any'; Protocol = 'TCP'; LocalPort = 'Any' }; Expect = $true },
         @{ Name = 'Broad TCP, this port among others';      Rule = @{ Owner = ''; Program = 'Any'; Protocol = '6'; LocalPort = @('80', '40002') }; Expect = $true },
-        @{ Name = 'Broad any-protocol rule on this port';   Rule = @{ Owner = $null; Program = 'Any'; Protocol = 'Any'; LocalPort = '40002' }; Expect = $true }
+        @{ Name = 'Broad any-protocol rule on this port';   Rule = @{ Owner = $null; Program = 'Any'; Protocol = 'Any'; LocalPort = '40002' }; Expect = $true },
+        @{ Name = 'Tailscale-In, its own address only';     Rule = @{ LocalAddress = '100.64.0.10'; Program = 'Any'; Protocol = 'Any'; LocalPort = 'Any' }; Expect = $false },
+        @{ Name = 'Literal rule on the bench address';      Rule = @{ LocalAddress = @('100.64.0.10', '192.168.1.10'); Program = 'Any'; Protocol = 'Any'; LocalPort = 'Any' }; Expect = $true },
+        @{ Name = 'Subnet rule is never ignored';           Rule = @{ LocalAddress = '10.0.0.0/255.0.0.0'; Program = 'Any'; Protocol = 'Any'; LocalPort = 'Any' }; Expect = $true },
+        @{ Name = 'Any local address';                      Rule = @{ LocalAddress = 'Any'; Program = 'Any'; Protocol = 'Any'; LocalPort = 'Any' }; Expect = $true }
     )
     foreach ($case in $cases) {
-        $got = [bool](Test-BroadInboundRule ([pscustomobject]$case.Rule) $Port)
+        $got = [bool](Test-BroadInboundRule ([pscustomobject]$case.Rule) $Port '192.168.1.10')
         if ($got -eq $case.Expect) { Report 'PASS' ("{0}: broad={1}" -f $case.Name, $got) }
         else { Report 'FAIL' ("{0}: expected broad={1}, got {2}" -f $case.Name, $case.Expect, $got) }
     }
@@ -113,8 +122,9 @@ try {
 try {
     $broad = @(Get-NetFirewallRule -Direction Inbound -Action Allow -Enabled True | ForEach-Object {
         $app = $_ | Get-NetFirewallApplicationFilter; $portFilter = $_ | Get-NetFirewallPortFilter
-        [pscustomobject]@{ Name = $_.Name; Owner = $_.Owner; Program = $app.Program; Protocol = $portFilter.Protocol; LocalPort = $portFilter.LocalPort }
-    } | Where-Object { Test-BroadInboundRule $_ $Port })
+        $addressFilter = $_ | Get-NetFirewallAddressFilter
+        [pscustomobject]@{ Name = $_.Name; Owner = $_.Owner; Program = $app.Program; Protocol = $portFilter.Protocol; LocalPort = $portFilter.LocalPort; LocalAddress = $addressFilter.LocalAddress }
+    } | Where-Object { Test-BroadInboundRule $_ $Port $BindIp })
     if ($broad.Count -eq 0) { Report 'PASS' "No broad inbound Allow rule already opens TCP $Port." }
     else { Report 'FAIL' ("{0} broad inbound rule(s) would already open TCP {1}: {2}" -f $broad.Count, $Port, (($broad | ForEach-Object { $_.Name }) -join ', ')) }
 } catch { Report 'FAIL' "Cannot enumerate inbound rules: $($_.Exception.Message)" }
