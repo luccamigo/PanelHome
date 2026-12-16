@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="108" height="108" viewBox="0 0 108 108">
+  <title>PanelOS — panel with four keys</title>
+  <defs>
+    <linearGradient id="background" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#172230" />
+      <stop offset="1" stop-color="#070B11" />
+    </linearGradient>
+  </defs>
+  <rect x="0" y="0" width="108" height="108" rx="23.76" fill="url(#background)" />
+  <!-- 1.5x the shared Android motif, centered: outer frame occupies 71.5%. -->
+  <g transform="matrix(1.5 0 0 1.5 -27 -27)">
+    <rect x="30" y="34" width="48" height="40" rx="6" fill="#101720" stroke="#75D6FF" stroke-width="3.5" />
+    <rect x="36" y="40" width="16" height="12" rx="2.5" fill="#75D6FF" />
+    <rect x="56" y="40" width="16" height="12" rx="2.5" fill="#4A93B8" />
+    <rect x="36" y="56" width="16" height="12" rx="2.5" fill="#4A93B8" />
+    <rect x="56" y="56" width="16" height="12" rx="2.5" fill="#4A93B8" />
+  </g>
+</svg>

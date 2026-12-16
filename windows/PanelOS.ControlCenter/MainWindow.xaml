@@ -4,6 +4,7 @@
         xmlns:controls="clr-namespace:PanelOS.ControlCenter.Controls"
         xmlns:res="clr-namespace:PanelOS.ControlCenter.Resources"
         Title="{res:Loc AppTitle}"
+        Icon="pack://application:,,,/PanelOS.ControlCenter;component/Assets/PanelOS.ico"
         Height="740"
         Width="1280"
         MinHeight="600"

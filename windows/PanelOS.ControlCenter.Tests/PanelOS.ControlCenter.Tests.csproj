@@ -22,4 +22,9 @@
     <ProjectReference Include="..\PanelOS.Windows\PanelOS.Windows.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Content Include="..\PanelOS.ControlCenter\Assets\PanelOS.ico"
+             Link="Assets\PanelOS.ico" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

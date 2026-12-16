@@ -14,10 +14,12 @@
     <RootNamespace>PanelOS.ControlCenter</RootNamespace>
     <AssemblyName>PanelOS.ControlCenter</AssemblyName>
     <Product>PanelOS Control Center</Product>
+    <ApplicationIcon>Assets\PanelOS.ico</ApplicationIcon>
     <Version>0.1.0</Version>
   </PropertyGroup>
 
   <ItemGroup>
+    <Resource Include="Assets\PanelOS.ico" />
     <InternalsVisibleTo Include="PanelOS.ControlCenter.Tests" />
   </ItemGroup>
 

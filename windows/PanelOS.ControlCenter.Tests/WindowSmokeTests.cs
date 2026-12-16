@@ -55,6 +55,8 @@ public sealed class WindowSmokeTests
 
             var window = new MainWindow(viewModel);
             Assert.AreSame(viewModel, window.DataContext);
+            Assert.IsNotNull(window.Icon);
+            StringAssert.Contains(window.Icon.ToString(), "Assets/PanelOS.ico");
 
             _ = new OverviewView();
             _ = new DeviceView();

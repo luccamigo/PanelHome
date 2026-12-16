@@ -31,6 +31,11 @@ para requisitos, desenvolvimento e validação manual.
 - [PanelDisplayDriver](../driver/PanelDisplayDriver/README.md).
 - [Driver WinUSB/AOA](../windows/PanelHost/Transport/Driver/README.md).
 
+## Identidade visual / ícones
+
+- [Identidade visual](branding.md): paleta, uso dos ícones no Android e no
+  Windows e como gerá-los de novo.
+
 ## Benchmarks de transporte
 
 Comece pelo [índice dos benchmarks](benchmarks/transport/README.md). A

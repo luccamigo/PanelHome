@@ -20,13 +20,13 @@ public sealed record TrayCommands(
 
 /// <summary>
 /// Tray icon and its menu. WPF has no tray API, so this is the one place that
-/// uses Windows Forms; the icon is taken from the running executable so the app
-/// ships no binary asset of its own.
+/// uses Windows Forms. The bundled multi-size PanelOS icon is loaded from the
+/// assembly resource, including when hosted by dotnet or a debugger.
 /// </summary>
 public sealed class TrayIconController : IDisposable
 {
     private readonly WinForms.NotifyIcon _notifyIcon;
-    private readonly Drawing.Icon? _ownedIcon;
+    private readonly Drawing.Icon _ownedIcon;
     private readonly WinForms.ToolStripItem _startHost;
     private readonly WinForms.ToolStripItem _restartHost;
     private readonly WinForms.ToolStripItem _stopHost;
@@ -39,7 +39,7 @@ public sealed class TrayIconController : IDisposable
 
         // The wording matches the window: the same operation must not be called
         // one thing on a card and another in the menu.
-        _ownedIcon = TryLoadExecutableIcon();
+        _ownedIcon = TrayIconLoader.Load();
         var menu = new WinForms.ContextMenuStrip();
         menu.Items.Add(Strings.Get("TrayOpen"), null, (_, _) => commands.Open());
         menu.Items.Add(new WinForms.ToolStripSeparator());
@@ -69,7 +69,7 @@ public sealed class TrayIconController : IDisposable
 
         _notifyIcon = new WinForms.NotifyIcon
         {
-            Icon = _ownedIcon ?? Drawing.SystemIcons.Application,
+            Icon = _ownedIcon,
             Text = tooltip,
             Visible = true,
             ContextMenuStrip = menu,
@@ -124,23 +124,6 @@ public sealed class TrayIconController : IDisposable
         _notifyIcon.Visible = false;
         _notifyIcon.ContextMenuStrip?.Dispose();
         _notifyIcon.Dispose();
-        _ownedIcon?.Dispose();
-    }
-
-    private static Drawing.Icon? TryLoadExecutableIcon()
-    {
-        try
-        {
-            var executablePath = Environment.ProcessPath;
-            return executablePath is null
-                ? null
-                : Drawing.Icon.ExtractAssociatedIcon(executablePath);
-        }
-        catch (Exception exception) when (
-            exception is IOException or ArgumentException or
-                UnauthorizedAccessException)
-        {
-            return null;
-        }
+        _ownedIcon.Dispose();
     }
 }

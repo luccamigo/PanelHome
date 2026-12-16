@@ -487,7 +487,35 @@ acima do limite responde `available: false`.
 O ícone de bandeja oferece Abrir PanelOS, Iniciar/Reiniciar/Parar PanelHost,
 Conectar e Desconectar display e Sair, com cada item habilitado conforme o
 estado — parar e reiniciar ficam indisponíveis para um agente externo. Ele usa o
-ícone do próprio executável, então a aplicação não carrega nenhum asset binário.
+recurso multi-tamanho `Assets/PanelOS.ico` do assembly, mesmo quando o processo
+hospedeiro é `dotnet.exe`. O ícone genérico do Windows fica apenas como fallback
+de erro (recurso ausente, corrompido ou sem acesso); o menu não muda.
+
+### Ícone do aplicativo
+
+O mesmo `Assets/PanelOS.ico` é embutido no executável por `ApplicationIcon` e
+como `Resource` WPF. `MainWindow.Icon` usa uma pack URI explícita para o recurso,
+independente do host de execução, cobrindo título e barra de tarefas. A bandeja
+seleciona a variante próxima de `SystemInformation.SmallIconSize` (métrica do
+Windows para ícones pequenos/DPI), sem extrair ícones do host, e descarta sua
+cópia ao encerrar.
+
+A fonte mestre é `Assets/PanelOS.svg`: painel ciano com quatro teclas sobre
+degradê escuro, com cantos externos transparentes. O ICO contém 16, 20, 24, 32,
+40, 48, 64 e 256 px em 32 bits com alfa (256 px em PNG). As versões 16 e 20 px
+têm ajuste óptico: contorno de 1 px e teclas alinhadas aos pixels.
+
+Para regenerar a partir da raiz do repositório, use Windows PowerShell 5.1 em
+STA, com WPF do próprio Windows, sem instalar dependências:
+
+```powershell
+powershell.exe -NoProfile -STA ./scripts/generate-controlcenter-icon.ps1
+```
+
+O script recria o ICO e deixa prévias em `build/branding/`, fora do Git.
+Alterações na arte devem respeitar o subconjunto SVG documentado pelo script.
+A paleta e o ícone do Android ficam em
+[Identidade visual](../../docs/branding.md).
 
 ### Início automático e saída
 
