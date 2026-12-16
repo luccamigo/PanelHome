@@ -33,7 +33,7 @@ internal static class WifiTestRun
 
     public static Mutex Hold(string id) => new(false, MutexName(id));
 
-    /// <summary>The run a name belongs to, or null for names from before runs had an id.</summary>
+    /// <summary>The run a name belongs to, or null when the name has no run id.</summary>
     public static string? IdOf(string name, string family)
     {
         var start = family.Length + Marker.Length;
@@ -59,14 +59,11 @@ internal static class WifiTestRun
 /// <summary>
 /// Fixtures delete their own keys in Dispose, which never runs when the test process is killed. CNG keys are persistent,
 /// so the next run removes what a finished one left behind, however recent, and never what a live one owns, however old.
-/// Only <see cref="WifiIdentityStore.TestKeyPrefix"/> is ever touched.
+/// Names without a run id are never touched: nothing tells whether their run is alive.
 /// </summary>
 [TestClass]
 public sealed class WifiTestKeySweep
 {
-    // Names without a run id come from versions before WifiTestRun; nothing tells whether their run is alive, so wait a full day.
-    private static readonly TimeSpan LegacyMinimumAge = TimeSpan.FromDays(1);
-
     [AssemblyInitialize]
     public static void RemoveLeftoversOfInterruptedRuns(TestContext context)
     {
@@ -91,13 +88,12 @@ public sealed class WifiTestKeySweep
             {
                 Create(finishedKey); Create(liveKey);
                 Directory.CreateDirectory(finishedDirectory); Directory.CreateDirectory(liveDirectory);
-                // Far past any age limit: only the mutex protects the live run.
-                var longAgo = DateTime.UtcNow.AddYears(1);
+                Directory.SetLastWriteTimeUtc(liveDirectory, DateTime.UtcNow.AddYears(-1));
 
                 Assert.AreEqual(1, DeleteKeys(WifiTestRun.KeyPrefixOf(finished)), "Created a moment ago, but its run is gone.");
                 Assert.AreEqual(1, DeleteDirectories(Path.GetFileName(finishedDirectory)));
-                Assert.AreEqual(0, DeleteKeys(WifiTestRun.KeyPrefixOf(live), longAgo));
-                Assert.AreEqual(0, DeleteDirectories(Path.GetFileName(liveDirectory), longAgo));
+                Assert.AreEqual(0, DeleteKeys(WifiTestRun.KeyPrefixOf(live)));
+                Assert.AreEqual(0, DeleteDirectories(Path.GetFileName(liveDirectory)));
                 Assert.IsFalse(Exists(finishedKey)); Assert.IsFalse(Directory.Exists(finishedDirectory));
                 Assert.IsTrue(Exists(liveKey)); Assert.IsTrue(Directory.Exists(liveDirectory));
             }
@@ -139,21 +135,21 @@ public sealed class WifiTestKeySweep
     }
 
     [TestMethod]
-    public void Names_without_a_run_id_wait_a_day_and_other_prefixes_stay()
+    public void Names_without_a_run_id_are_never_touched()
     {
-        var scope = WifiIdentityStore.TestKeyPrefix + Guid.NewGuid().ToString("N") + "-";
-        var inside = scope + "root";
-        var outside = WifiIdentityStore.TestKeyPrefix + Guid.NewGuid().ToString("N") + "-root";
+        var name = Guid.NewGuid().ToString("N");
+        var key = WifiIdentityStore.TestKeyPrefix + name + "-root";
+        var directory = Path.Combine(Path.GetTempPath(), WifiTestRun.DirectoryPrefix + name);
         try
         {
-            Create(inside); Create(outside);
-            Assert.AreEqual(0, DeleteKeys(scope));
-            Assert.AreEqual(0, DeleteKeys(scope, DateTime.UtcNow.AddHours(23)));
-            Assert.AreEqual(1, DeleteKeys(scope, DateTime.UtcNow.AddHours(25)));
-            Assert.IsFalse(Exists(inside));
-            Assert.IsTrue(Exists(outside), "Another prefix is never touched.");
+            Create(key);
+            Directory.CreateDirectory(directory);
+            Directory.SetLastWriteTimeUtc(directory, DateTime.UtcNow.AddYears(-1));
+            Assert.AreEqual(0, DeleteKeys(key));
+            Assert.AreEqual(0, DeleteDirectories(Path.GetFileName(directory)));
+            Assert.IsTrue(Exists(key)); Assert.IsTrue(Directory.Exists(directory));
         }
-        finally { Delete(inside); Delete(outside); }
+        finally { Delete(key); if (Directory.Exists(directory)) Directory.Delete(directory); }
     }
 
     [TestMethod]
@@ -164,12 +160,9 @@ public sealed class WifiTestKeySweep
         Assert.ThrowsException<ArgumentException>(() => DeleteDirectories(string.Empty));
     }
 
-    private static bool IsLeftover(string name, string family, Func<DateTime> modifiedUtc, DateTime? nowUtc) =>
-        WifiTestRun.IdOf(name, family) is { } run
-            ? !WifiTestRun.IsAlive(run)
-            : modifiedUtc() < (nowUtc ?? DateTime.UtcNow) - LegacyMinimumAge;
+    private static bool IsLeftover(string name, string family) => WifiTestRun.IdOf(name, family) is { } run && !WifiTestRun.IsAlive(run);
 
-    private static int DeleteKeys(string prefix, DateTime? nowUtc = null)
+    private static int DeleteKeys(string prefix)
     {
         if (!prefix.StartsWith(WifiIdentityStore.TestKeyPrefix, StringComparison.Ordinal))
             throw new ArgumentException("Only test keys can be swept.", nameof(prefix));
@@ -178,8 +171,8 @@ public sealed class WifiTestKeySweep
         {
             try
             {
+                if (!IsLeftover(name, WifiIdentityStore.TestKeyPrefix)) continue;
                 using var key = CngKey.Open(name, CngProvider.MicrosoftSoftwareKeyStorageProvider);
-                if (!IsLeftover(name, WifiIdentityStore.TestKeyPrefix, () => Modified(key), nowUtc)) continue;
                 key.Delete();
                 deleted++;
             }
@@ -188,12 +181,7 @@ public sealed class WifiTestKeySweep
         return deleted;
     }
 
-    private static DateTime Modified(CngKey key) =>
-        key.GetProperty("Modified", CngPropertyOptions.None).GetValue() is { } value
-            ? DateTime.FromFileTimeUtc(BitConverter.ToInt64(value))
-            : DateTime.MaxValue;
-
-    private static int DeleteDirectories(string prefix, DateTime? nowUtc = null)
+    private static int DeleteDirectories(string prefix)
     {
         if (!prefix.StartsWith(WifiTestRun.DirectoryPrefix, StringComparison.Ordinal))
             throw new ArgumentException("Only test directories can be swept.", nameof(prefix));
@@ -202,7 +190,7 @@ public sealed class WifiTestKeySweep
         {
             try
             {
-                if (!IsLeftover(Path.GetFileName(directory), WifiTestRun.DirectoryPrefix, () => Directory.GetLastWriteTimeUtc(directory), nowUtc)) continue;
+                if (!IsLeftover(Path.GetFileName(directory), WifiTestRun.DirectoryPrefix)) continue;
                 Directory.Delete(directory, true);
                 deleted++;
             }

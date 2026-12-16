@@ -52,6 +52,7 @@ sem Stream Deck, sem toque e sem controle do PC.
   chaves de prefixo errado para o diretório (real × teste). Nenhuma limpeza por `PanelOS-Wifi-*` apaga chave de teste e nenhuma
   limpeza de teste toca a identidade real. Cada rodada de testes põe o próprio identificador nas chaves e pastas que cria; a rodada
   seguinte apaga só as sobras de rodadas que já terminaram, mesmo interrompidas (`WifiTestKeySweep`).
+  Nomes sem identificador, de versões anteriores, nunca saem sozinhos: apague-os à mão, com as rodadas antigas encerradas.
   Mesmo assim: sem testes nem mutação em paralelo nesta conta durante a janela.
 - **A conta do Windows é a fronteira de confiança** do pipe Control Center ⇄ PanelHost: qualquer processo da mesma conta lê o
   QR e o código e pode aprovar ou revogar (contrato `seguranca-wifi.md`, seção "Fronteira de confiança do canal administrativo").
