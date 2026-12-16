@@ -26,6 +26,14 @@
     <NuGetLockFilePath Condition="'$(PanelPinnedRestore)' != 'true'">$(MSBuildProjectDirectory)\obj\packages.compare.lock.json</NuGetLockFilePath>
   </PropertyGroup>
 
+  <!--
+    Package locations already set at this point come from the environment or the command line.
+    Record them here because the SDK appends its own folders to some of these properties later.
+  -->
+  <PropertyGroup>
+    <PanelOverriddenPackageSources>$(RestoreSources)$(RestoreConfigFile)$(RestoreRootConfigDirectory)$(RestoreAdditionalProjectSources)$(RestoreFallbackFolders)$(RestoreAdditionalProjectFallbackFolders)$(NUGET_FALLBACK_PACKAGES)</PanelOverriddenPackageSources>
+  </PropertyGroup>
+
   <!-- The SDK downloads this Windows reference package outside packages.lock.json; pin it so a newer SDK ships the same DLLs. -->
   <PropertyGroup>
     <WindowsSdkPackageVersion>10.0.19041.56</WindowsSdkPackageVersion>

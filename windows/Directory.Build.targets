@@ -13,8 +13,8 @@
     <!-- Without a lock file NuGet writes a new one and succeeds, so each project must use its own, already there. -->
     <Error Condition="'$(RestorePackagesWithLockFile)' != 'true' or '$(RestoreForceEvaluate)' == 'true' or '$(NuGetLockFilePath)' != '' or ('$(RestoreProjectStyle)' != '' and '$(RestoreProjectStyle)' != 'PackageReference') or !Exists('$(MSBuildProjectDirectory)\packages.lock.json')"
            Text="This build must use $(MSBuildProjectDirectory)\packages.lock.json: missing, or replaced by a property (NuGetLockFilePath=$(NuGetLockFilePath), RestorePackagesWithLockFile=$(RestorePackagesWithLockFile), RestoreForceEvaluate=$(RestoreForceEvaluate), RestoreProjectStyle=$(RestoreProjectStyle))." />
-    <Error Condition="'$(RestoreSources)' != '' or '$(RestoreConfigFile)' != ''"
-           Text="This build must use the sources in nuget.config (RestoreSources=$(RestoreSources), RestoreConfigFile=$(RestoreConfigFile))." />
+    <Error Condition="'$(PanelOverriddenPackageSources)' != ''"
+           Text="This build must use only the sources in nuget.config. Remove the environment variable or property that sets: $(PanelOverriddenPackageSources)" />
   </Target>
 
 </Project>
