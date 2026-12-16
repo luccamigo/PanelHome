@@ -30,6 +30,8 @@ internal sealed class AiUsageService(AiUsageSources sources, TimeProvider? time 
     /// <summary>A session that wrote something this recently counts as active.</summary>
     internal static readonly TimeSpan ActiveFor = TimeSpan.FromMinutes(5);
     private const int MaximumFilesRead = 8;
+    /// <summary>Lines of one file that look like a quota and are not; past it the file has no reading.</summary>
+    private const int MaximumLinesTried = 1000;
     private static readonly int[] TailSizes = [256 * 1024, 4 * 1024 * 1024];
 
     private sealed record Reading(long ReadAt, IReadOnlyList<AiUsageWindow> Windows);
@@ -37,6 +39,10 @@ internal sealed class AiUsageService(AiUsageSources sources, TimeProvider? time 
     private readonly TimeProvider _time = time ?? TimeProvider.System;
     private readonly object _gate = new();
     private Dictionary<string, Cached> _codexCache = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Kept while the newest files have no quota line yet.</summary>
+    private Reading? _codexLatest;
+
+    private long Now => _time.GetUtcNow().ToUnixTimeSeconds();
 
     public AiUsageStateMessage Read()
     {
@@ -59,7 +65,7 @@ internal sealed class AiUsageService(AiUsageSources sources, TimeProvider? time 
             ? CountActive(Directory.EnumerateDirectories(sources.ClaudeProjects)
                 .SelectMany(project => Directory.EnumerateFiles(project, "*.jsonl")).Select(File.GetLastWriteTimeUtc))
             : 0;
-        return Tool(active, usage.ReadAt > 0 && usage.Windows.Count > 0 ? new(usage.ReadAt, usage.Windows) : null);
+        return Tool(active, ClaudeUsageFile.IsReadTime(usage.ReadAt, Now) && usage.Windows.Count > 0 ? new(usage.ReadAt, usage.Windows) : null);
     }
 
     private AiUsageToolMessage ReadCodex()
@@ -70,7 +76,7 @@ internal sealed class AiUsageService(AiUsageSources sources, TimeProvider? time 
             .Select(path => (Path: path, WrittenAt: File.GetLastWriteTimeUtc(path)))
             .OrderByDescending(file => file.WrittenAt).ToList();
         var cache = new Dictionary<string, Cached>(StringComparer.OrdinalIgnoreCase);
-        Reading? latest = null;
+        var latest = _codexLatest;
         foreach (var (path, writtenAt) in files.Take(MaximumFilesRead))
         {
             // No line can be newer than its file, so older files cannot win.
@@ -80,13 +86,14 @@ internal sealed class AiUsageService(AiUsageSources sources, TimeProvider? time 
             {
                 var length = new FileInfo(path).Length;
                 entry = _codexCache.TryGetValue(path, out var known) && known.Length == length && known.WrittenAt == writtenAt
-                    ? known : new(length, writtenAt, ReadLastQuota(path));
+                    ? known : new(length, writtenAt, ReadLastQuota(path, Now));
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException) { continue; }
             cache[path] = entry;
             if (entry.Reading is { } reading && (latest is null || reading.ReadAt > latest.ReadAt)) latest = reading;
         }
         _codexCache = cache;
+        _codexLatest = latest;
         return Tool(CountActive(files.Select(file => file.WrittenAt)), latest);
     }
 
@@ -99,7 +106,7 @@ internal sealed class AiUsageService(AiUsageSources sources, TimeProvider? time 
     private AiUsageToolMessage Tool(int activeSessions, Reading? reading)
     {
         if (reading is null) return new() { Status = AiUsageStatus.Waiting, ActiveSessions = activeSessions };
-        var now = _time.GetUtcNow().ToUnixTimeSeconds();
+        var now = Now;
         return new()
         {
             Status = AiUsageStatus.Ready,
@@ -115,7 +122,7 @@ internal sealed class AiUsageService(AiUsageSources sources, TimeProvider? time 
         };
     }
 
-    private static Reading? ReadLastQuota(string path)
+    private static Reading? ReadLastQuota(string path, long now)
     {
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         var length = stream.Length;
@@ -125,21 +132,24 @@ internal sealed class AiUsageService(AiUsageSources sources, TimeProvider? time 
             stream.Seek(start, SeekOrigin.Begin);
             var bytes = new byte[length - start];
             var count = stream.ReadAtLeast(bytes, bytes.Length, throwOnEndOfStream: false);
-            if (LastQuota(bytes.AsSpan(0, count)) is { } reading) return reading;
+            if (LastQuota(bytes.AsSpan(0, count), now) is { } reading) return reading;
             if (start == 0) break;
         }
         return null;
     }
 
     /// <summary>From the end to the start. A cut first or last line is not valid JSON and is skipped.</summary>
-    private static Reading? LastQuota(ReadOnlySpan<byte> tail)
+    private static Reading? LastQuota(ReadOnlySpan<byte> tail, long now)
     {
-        while (!tail.IsEmpty)
+        var tried = 0;
+        while (!tail.IsEmpty && tried < MaximumLinesTried)
         {
             var newline = tail.LastIndexOf((byte)'\n');
             var line = tail[(newline + 1)..];
             tail = newline < 0 ? default : tail[..newline];
-            if (line.IndexOf("\"token_count\""u8) >= 0 && line.IndexOf("\"rate_limits\""u8) >= 0 && ParseQuota(line) is { } reading) return reading;
+            if (line.IndexOf("\"token_count\""u8) < 0 || line.IndexOf("\"rate_limits\""u8) < 0) continue;
+            tried++;
+            if (ParseQuota(line) is { } reading && ClaudeUsageFile.IsReadTime(reading.ReadAt, now)) return reading;
         }
         return null;
     }

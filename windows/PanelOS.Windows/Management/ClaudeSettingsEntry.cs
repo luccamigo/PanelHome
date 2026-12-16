@@ -86,12 +86,7 @@ public abstract class ClaudeSettingsEntry
         }
 
         public override void CreateState(string directory) => ClaudeUsageFile.Create(Path.Combine(directory, ClaudeUsageFile.FileName));
-        public override void DeleteState(string directory)
-        {
-            // The second name is what an interrupted write leaves behind.
-            try { foreach (var file in Directory.GetFiles(directory, ClaudeUsageFile.FileName + "*")) File.Delete(file); }
-            catch (DirectoryNotFoundException) { }
-        }
+        public override void DeleteState(string directory) => ClaudeUsageFile.Delete(Path.Combine(directory, ClaudeUsageFile.FileName));
     }
 }
 

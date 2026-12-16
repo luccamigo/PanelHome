@@ -216,6 +216,86 @@ public sealed class AiUsageTests
         }
     }
 
+    [TestMethod]
+    public async Task A_day_without_readings_accepts_a_smaller_number_but_never_an_earlier_window()
+    {
+        ClaudeUsageFile.Create(Claude);
+        await Report(Now, null, Window(70, Unix + 5 * 86400));
+        await Report(Now.AddHours(25), null, Window(10, Unix + 4 * 86400));
+        await Report(Now.AddHours(25), null, Window(90, Unix + 60 * 86400));
+        CollectionAssert.AreEqual(new double[] { 70 }, Stored());
+        await Report(Now.AddHours(25), null, Window(60, Unix + 5 * 86400));
+        CollectionAssert.AreEqual(new double[] { 60 }, Stored());
+    }
+
+    [TestMethod]
+    public async Task Simultaneous_sessions_keep_the_highest_number_of_each_window()
+    {
+        ClaudeUsageFile.Create(Claude);
+        await Task.WhenAll(Enumerable.Range(1, 24).Select(index => Task.Run(() => index % 2 == 0
+            ? Report(Now, Window(99 - index, Unix + 900), null)
+            : Report(Now, null, Window(99 - index, Unix + 90000)))));
+        CollectionAssert.AreEqual(new double[] { 97, 98 }, Stored());
+    }
+
+    [TestMethod]
+    public async Task A_status_line_waiting_for_the_file_does_not_bring_it_back()
+    {
+        ClaudeUsageFile.Create(Claude);
+        Task<string> report;
+        using (new FileStream(Claude, FileMode.Open, FileAccess.Read, FileShare.Delete))
+        {
+            report = Task.Run(() => Report(Now, Window(10, Unix + 900), null));
+            await Task.Delay(100);
+            Assert.IsFalse(report.IsCompleted);
+            ClaudeUsageFile.Delete(Claude);
+        }
+        Assert.AreEqual("5 h: 10%", await report);
+        Assert.IsNull(ClaudeUsageFile.Read(Claude));
+        Assert.AreEqual(AiUsageStatus.Off, Tool("claude").Status);
+    }
+
+    [TestMethod]
+    public void Turning_off_changes_nothing_when_the_reading_cannot_be_deleted()
+    {
+        var (_, usage, settings, folder) = Installers();
+        usage.Install(usage.Preview());
+        var before = File.ReadAllText(settings);
+        using (new FileStream(Path.Combine(folder, "usage.json"), FileMode.Open, FileAccess.Read, FileShare.Read))
+            try { usage.Remove(usage.PreviewRemoval()); Assert.Fail("Reported off"); } catch (IOException) { }
+        Assert.IsTrue(usage.Status().Installed);
+        Assert.AreEqual(before, File.ReadAllText(settings));
+        usage.Remove(usage.PreviewRemoval());
+        Assert.IsFalse(Directory.Exists(folder));
+    }
+
+    [TestMethod]
+    public void Codex_keeps_the_last_quota_when_newer_files_have_none()
+    {
+        var service = Service();
+        Rollout("a", Now.AddMinutes(-9), Quota(Now.AddMinutes(-9), 42, Unix + 3600));
+        Assert.AreEqual(42, service.Read().Tools[0].Windows[0].UsedPercent);
+        for (var index = 0; index < 8; index++) Rollout("new" + index, Now, "{\"type\":\"session_meta\"}");
+        Assert.AreEqual(42, service.Read().Tools[0].Windows[0].UsedPercent);
+    }
+
+    [TestMethod]
+    public async Task A_date_no_reading_can_have_is_ignored_and_never_holds_an_old_number()
+    {
+        foreach (var at in new[] { DateTimeOffset.MinValue, DateTimeOffset.UnixEpoch, Now.AddYears(50) })
+        {
+            Rollout("a", Now, Quota(Now.AddMinutes(-3), 31, Unix + 3600), Quota(at, 99, Unix + 3600));
+            Assert.AreEqual(31, Tool("codex").Windows[0].UsedPercent);
+        }
+        foreach (var (readAt, resetsAt) in new[] { (long.MaxValue, Unix + 900), (Unix, 253402300799) })
+        {
+            File.WriteAllText(Claude, $$"""{"ReadAt":{{readAt}},"Windows":[{"Minutes":300,"UsedPercent":90,"ResetsAt":{{resetsAt}}}]}""");
+            if (readAt == long.MaxValue) Assert.AreEqual(AiUsageStatus.Waiting, Tool("claude").Status);
+            await Report(Now, Window(5, Unix + 900), null);
+            CollectionAssert.AreEqual(new double[] { 5 }, Stored());
+        }
+    }
+
     private static readonly string[] Names = ["exe", "dll", "deps.json", "runtimeconfig.json"];
 
     private (ClaudeHookInstaller Hook, ClaudeHookInstaller Usage, string Settings, string UsageFolder) Installers(string folder = "usage")

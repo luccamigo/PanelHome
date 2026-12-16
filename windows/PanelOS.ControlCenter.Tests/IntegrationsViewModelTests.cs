@@ -172,10 +172,32 @@ public sealed class IntegrationsViewModelTests
 
         fixture.Model.PreviewUsageOffCommand.Execute(null);
         Assert.AreEqual("Desligar", fixture.Model.DialogAction);
+        using (File.Open(Path.Combine(fixture.StableUsage, "usage.json"), FileMode.Open, FileAccess.Read, FileShare.Read))
+            fixture.Model.ConfirmHookCommand.Execute(null);
+        StringAssert.Contains(fixture.Model.Outcome, "Não foi possível concluir o desligamento");
+        Assert.AreEqual("Ligado", fixture.Model.UsageStatus);
+        Assert.AreEqual(preview, File.ReadAllText(fixture.Settings));
         fixture.Model.ConfirmHookCommand.Execute(null);
         Assert.AreEqual("Desligado", fixture.Model.UsageStatus);
         Assert.IsFalse(File.Exists(fixture.Settings));
         Assert.IsFalse(Directory.Exists(fixture.StableUsage));
+    }
+
+    [TestMethod]
+    public void UnusualSettingsFileIsExplainedInTheCardAndNothingIsWritten()
+    {
+        using var fixture = new Fixture();
+        foreach (var text in new[] { "[]", "{\"a\":1,\"a\":2}", new string(' ', 1024 * 1024 + 1) })
+        {
+            File.WriteAllText(fixture.Settings, text);
+            foreach (var command in new[] { fixture.Model.PreviewUsageOnCommand, fixture.Model.PreviewInstallCommand })
+            {
+                command.Execute(null);
+                StringAssert.Contains(fixture.Model.Outcome, "Nada foi gravado");
+                Assert.IsFalse(fixture.Model.DialogOpen);
+            }
+            Assert.AreEqual(text, File.ReadAllText(fixture.Settings));
+        }
     }
 
     [TestMethod]

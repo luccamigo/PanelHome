@@ -239,7 +239,7 @@ public sealed class IntegrationsViewModel : ObservableObject
             HookStatus = StatusText(status, "Instalado", "arquivo do hook");
             Backup = status.BackupPath ?? "";
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidDataException)
         { HookStatus = "Não consegui ler o estado do hook."; }
         try
         {
@@ -247,7 +247,7 @@ public sealed class IntegrationsViewModel : ObservableObject
             UsageStatus = StatusText(status, "Ligado", "arquivo do leitor");
             UsageBackup = status.BackupPath ?? "";
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidDataException)
         { UsageStatus = "Não consegui ler o estado da leitura."; }
     }
     private static string StatusText(ClaudeHookStatus status, string on, string file)
@@ -273,7 +273,7 @@ public sealed class IntegrationsViewModel : ObservableObject
         }
         catch (FileNotFoundException)
         { Outcome = "Faltam arquivos do hook ao lado do Control Center. Nada foi gravado."; }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or System.Text.Json.JsonException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or System.Text.Json.JsonException or InvalidDataException)
         { Outcome = "Não consegui preparar a instalação. Confira se as configurações são um JSON válido. Nada foi gravado."; }
     }
     private void PreviewRemoval()
@@ -287,7 +287,7 @@ public sealed class IntegrationsViewModel : ObservableObject
                 $" As cópias do hook em {_installer.InstallDirectory} que ainda têm o hash instalado também são apagadas, e a pasta, se ficar vazia.";
             OpenDialog();
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidDataException)
         { Outcome = "Não consegui preparar a remoção. Nada foi alterado."; }
     }
     private void PreviewUsageOn()
@@ -304,7 +304,7 @@ public sealed class IntegrationsViewModel : ObservableObject
         { Outcome = "O Claude Code já tem uma linha de status sua, e ele só aceita uma. Não mexi nela. Para ver a cota no tablet, retire essa linha e tente de novo."; }
         catch (FileNotFoundException)
         { Outcome = "Faltam arquivos do leitor ao lado do Control Center. Nada foi gravado."; }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or System.Text.Json.JsonException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or System.Text.Json.JsonException or InvalidDataException)
         { Outcome = "Não consegui preparar a leitura da cota. Confira se as configurações são um JSON válido. Nada foi gravado."; }
     }
     private void PreviewUsageOff()
@@ -318,7 +318,7 @@ public sealed class IntegrationsViewModel : ObservableObject
                 $" A última leitura e as cópias em {_usage.InstallDirectory} também são apagadas.";
             OpenDialog();
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidDataException)
         { Outcome = "Não consegui preparar o desligamento. Nada foi alterado."; }
     }
     private void ViewHook()
@@ -337,13 +337,22 @@ public sealed class IntegrationsViewModel : ObservableObject
         try
         {
             if (_usageDialog && _installPreview is { } on) { _usage.Install(on); Outcome = "Leitura ligada. A cota aparece no tablet depois da próxima resposta do Claude Code no terminal."; }
-            else if (_usageDialog && _removalPreview is { } off) { _usage.Remove(off); Outcome = "Leitura desligada. O tablet deixa de mostrar a cota do Claude."; }
+            else if (_usageDialog && _removalPreview is { } off)
+            {
+                _usage.Remove(off);
+                Outcome = "Leitura desligada. O tablet deixa de mostrar a cota do Claude." +
+                    (Directory.Exists(_usage.InstallDirectory) ? $" Sobraram arquivos em {_usage.InstallDirectory}; nada mais os usa e você pode apagar a pasta." : "");
+            }
             else if (_installPreview is { } install) { _installer.Install(install); Outcome = "Hook instalado. O backup foi guardado."; }
             else if (_removalPreview is { } removal) { _installer.Remove(removal); Outcome = "Hook removido. O Claude Code volta a perguntar só no terminal."; }
             CancelHook(); ReadHookStatus(); RaiseCommands();
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or System.Text.Json.JsonException)
-        { Outcome = "O arquivo mudou ou não pôde ser gravado. Feche e confira uma nova prévia."; }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or System.Text.Json.JsonException or InvalidDataException)
+        {
+            Outcome = _usageDialog && _removalPreview is not null
+                ? "Não foi possível concluir o desligamento. Feche e tente desligar de novo."
+                : "O arquivo mudou ou não pôde ser gravado. Feche e confira uma nova prévia.";
+        }
     }
     private void CancelHook() { DialogOpen = false; _usageDialog = false; _installPreview = null; _removalPreview = null; PreviewText = ""; PreviewFilesText = ""; DialogBody = ""; }
     private void RaiseCommands()

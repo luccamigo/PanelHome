@@ -121,15 +121,10 @@ public sealed class ClaudeHookInstaller(string settingsPath, string hookExecutab
         {
             // Nothing half-installed: settings.json was not touched if we got here before its write; undo copies and manifest.
             if (File.Exists(ManifestPath)) File.Delete(ManifestPath);
-            DeleteState();
+            try { _entry.DeleteState(InstallDirectory); } catch (IOException) { } catch (UnauthorizedAccessException) { }
             RemoveCopies(copied);
             throw;
         }
-    }
-
-    private void DeleteState()
-    {
-        try { _entry.DeleteState(InstallDirectory); } catch (IOException) { } catch (UnauthorizedAccessException) { }
     }
 
     private void RemoveCopies(IEnumerable<string> paths)
@@ -169,6 +164,8 @@ public sealed class ClaudeHookInstaller(string settingsPath, string hookExecutab
         var manifest = ReadManifest();
         var actual = PreviewRemoval();
         if (preview != actual) throw new IOException("O arquivo mudou. Confira novamente antes de remover.");
+        // First, and not swallowed: if the state cannot go, nothing changes and the user can try again.
+        _entry.DeleteState(InstallDirectory);
         if (actual.Mode == "restore_backup")
         {
             if (manifest.Existed) AtomicWrite(SettingsPath, File.ReadAllBytes(manifest.BackupPath));
@@ -181,7 +178,6 @@ public sealed class ClaudeHookInstaller(string settingsPath, string hookExecutab
             AtomicWrite(SettingsPath, Encoding.UTF8.GetBytes(root.ToJsonString(JsonOptions) + "\n"));
         }
         File.Delete(ManifestPath);
-        DeleteState();
         // Delete only the copies this installer wrote and that are still unchanged; anything else in the folder stays.
         RemoveCopies((manifest.Files ?? []).Where(x => FileNames.Contains(x.Key) && File.Exists(Path.Combine(InstallDirectory, x.Key)) &&
             Hash(File.ReadAllBytes(Path.Combine(InstallDirectory, x.Key))) == x.Value).Select(x => Path.Combine(InstallDirectory, x.Key)));

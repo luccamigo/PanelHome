@@ -26,12 +26,14 @@ Os arquivos de sessão guardam conversas privadas. Do Codex, o Host procura as l
 
 Copia `PanelOS.ClaudeHook` para `%LOCALAPPDATA%\PanelOS\statusline\` e acrescenta `statusLine` ao `settings.json` do Claude Code, com prévia, SHA-256 e backup, como o hook de permissões em [avisos locais](local-integrations.md). As duas entradas são independentes.
 
-O Claude Code passa a executar essa cópia com o argumento `statusline`. Ela guarda em `usage.json`, na mesma pasta, as porcentagens, as renovações e a hora da leitura, e imprime uma linha curta no terminal, como `5 h: 12% | 7 dias: 41%`. Várias sessões abertas podem repetir um número antigo: dentro da mesma janela, um valor menor é ignorado, salvo se a leitura guardada tiver mais de um dia.
+O Claude Code passa a executar essa cópia com o argumento `statusline`. Ela guarda em `usage.json`, na mesma pasta, as porcentagens, as renovações e a hora da leitura, e imprime uma linha curta no terminal, como `5 h: 12% | 7 dias: 41%`. Várias sessões abertas podem repetir um número antigo: dentro da mesma janela, um valor menor é ignorado, salvo se a leitura guardada tiver mais de um dia. Uma janela anterior à guardada é sempre ignorada. Cada processo abre `usage.json` com exclusividade para ler, comparar e gravar, e nunca cria o arquivo: depois de desligar, uma sessão aberta não o traz de volta.
 
-Desligar tira a entrada, apaga `usage.json` e as cópias.
+Desligar apaga primeiro `usage.json` e depois tira a entrada e as cópias. Se o arquivo não puder ser apagado, nada muda e o Control Center avisa que o desligamento não foi concluído.
 
 ## Limites conhecidos
 
+- Se você juntar outro comando à linha de status do PanelOS, desligar mantém a sua linha, mas ela passa a chamar um programa que foi apagado.
+- Do Codex, o Host olha os oito arquivos de sessão mais recentes e conserva a última cota encontrada. Logo depois de iniciar, se nenhum deles tiver cota, a página espera a próxima leitura.
 - O Claude Code só informa a cota em assinaturas Pro e Max, depois da primeira resposta da sessão.
 - Se já existir uma `statusLine` no `settings.json`, o PanelOS não a substitui e avisa.
 - Se a pasta do usuário do Windows tiver espaço ou acento, a linha de status exige o Git Bash instalado.

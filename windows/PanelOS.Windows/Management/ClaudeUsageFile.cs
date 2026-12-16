@@ -12,7 +12,8 @@ public sealed record ClaudeUsage(long ReadAt, IReadOnlyList<AiUsageWindow> Windo
 /// <summary>
 /// The Claude Code status line hands its quota to the command configured in settings.json. This is that command and the
 /// small file it keeps: two percentages, their reset times and when they were read. Nothing else from the input is stored.
-/// The file existing means the user turned the reading on; only the installer creates it.
+/// The file existing means the user turned the reading on; only the installer creates it. A status line changes the file in
+/// place while holding it alone, so two sessions never merge over each other and none can bring a deleted file back.
 /// </summary>
 public static class ClaudeUsageFile
 {
@@ -22,6 +23,8 @@ public static class ClaudeUsageFile
     private const int MaximumFile = 4096;
     private const long SameWindowSeconds = 300;
     private const long StaleSeconds = 24 * 3600;
+    private const int Attempts = 50;
+    private static readonly TimeSpan RetryDelay = TimeSpan.FromMilliseconds(20);
     private static readonly (string Name, int Minutes, string Label)[] Known =
         [("five_hour", 300, "5 h"), ("seven_day", 10080, "7 dias")];
 
@@ -30,21 +33,53 @@ public static class ClaudeUsageFile
     {
         try
         {
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            if (stream.Length is 0 or > MaximumFile) return Empty;
+            using var stream = WhenFree(() => new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete));
+            return ReadFrom(stream);
+        }
+        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException) { return null; }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return Empty; }
+    }
+
+    private static ClaudeUsage Empty => new(0, []);
+    public static void Create(string path) => File.WriteAllBytes(path, JsonSerializer.SerializeToUtf8Bytes(Empty));
+
+    /// <summary>Turns the reading off. Throws when the file is still there, so nobody reports "off" while it can be read.</summary>
+    public static void Delete(string path)
+    {
+        try { WhenFree(() => { File.Delete(path); return true; }); }
+        catch (DirectoryNotFoundException) { }
+    }
+
+    private static ClaudeUsage ReadFrom(FileStream stream)
+    {
+        if (stream.Length is 0 or > MaximumFile) return Empty;
+        try
+        {
             var usage = JsonSerializer.Deserialize<ClaudeUsage>(stream);
             return usage is { ReadAt: >= 0, Windows: not null } && usage.Windows.All(window => window is not null && IsValid(window))
                 ? usage : Empty;
         }
-        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException) { return null; }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException) { return Empty; }
+        catch (JsonException) { return Empty; }
     }
 
-    private static ClaudeUsage Empty => new(0, []);
-    public static void Create(string path) => Write(path, Empty);
+    /// <summary>Another process holds the file for a moment at most; waits up to about a second.</summary>
+    private static T WhenFree<T>(Func<T> action)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try { return action(); }
+            catch (IOException error) when (attempt < Attempts && error is not (FileNotFoundException or DirectoryNotFoundException))
+            { Thread.Sleep(RetryDelay); }
+        }
+    }
 
     public static bool IsValid(AiUsageWindow window) =>
         window.Minutes is > 0 and <= 527040 && window.UsedPercent is >= 0 and <= 100 && window.ResetsAt is > 0 and < 253402300800;
+
+    /// <summary>A day of slack for a clock that was wrong.</summary>
+    public static bool IsReadTime(long readAt, long now) => readAt > 0 && readAt <= now + StaleSeconds;
+    /// <summary>No window ends later than its own length from now.</summary>
+    private static bool EndsInTime(AiUsageWindow window, long now) => window.ResetsAt <= now + window.Minutes * 60L + StaleSeconds;
 
     /// <summary>The status line itself: keeps the quota and prints it. Never fails and never prints an error.</summary>
     public static async Task RunStatusLineAsync(TextReader input, TextWriter output, string path, DateTimeOffset now)
@@ -64,8 +99,7 @@ public static class ClaudeUsageFile
             if (start < 0) return;
             var reported = Parse(json[start..]);
             if (reported.Count == 0) return;
-            // Turned off while this session was open: leave nothing behind.
-            if (Read(path) is { } stored && Merge(stored, reported, now.ToUnixTimeSeconds()) is { } merged) Write(path, merged);
+            Store(path, reported, now.ToUnixTimeSeconds());
             // ASCII only: the console code page is not UTF-8 on every PC.
             await output.WriteAsync(string.Join(" | ", reported.Select(window =>
                 Known.First(known => known.Minutes == window.Minutes).Label + ": " +
@@ -93,27 +127,36 @@ public static class ClaudeUsageFile
 
     /// <summary>
     /// Every open session reports the last answer it got, so an idle one may repeat an old number. Within a window the use
-    /// only grows: a smaller number for the same window, or an earlier window, is old. After a day it is believed anyway.
+    /// only grows: an earlier window is old, and so is a smaller number for the same window unless the stored one is over a day old.
     /// Null when nothing was accepted.
     /// </summary>
     private static ClaudeUsage? Merge(ClaudeUsage stored, List<AiUsageWindow> reported, long now)
     {
+        // A date no real reading can have would hold its number forever.
+        stored = IsReadTime(stored.ReadAt, now) ? stored with { Windows = stored.Windows.Where(window => EndsInTime(window, now)).ToList() } : Empty;
         var accepted = reported.Where(window =>
         {
-            if (window.ResetsAt <= now) return false;
+            if (window.ResetsAt <= now || !EndsInTime(window, now)) return false;
             var old = stored.Windows.FirstOrDefault(candidate => candidate.Minutes == window.Minutes);
-            if (old is null || now - stored.ReadAt > StaleSeconds || window.ResetsAt > old.ResetsAt + SameWindowSeconds) return true;
-            return window.ResetsAt >= old.ResetsAt - SameWindowSeconds && window.UsedPercent >= old.UsedPercent;
+            if (old is null || window.ResetsAt > old.ResetsAt + SameWindowSeconds) return true;
+            return window.ResetsAt >= old.ResetsAt - SameWindowSeconds &&
+                (window.UsedPercent >= old.UsedPercent || now - stored.ReadAt > StaleSeconds);
         }).ToList();
         return accepted.Count == 0 ? null : new(now, accepted
             .Concat(stored.Windows.Where(old => accepted.All(window => window.Minutes != old.Minutes)))
             .OrderBy(window => window.Minutes).ToList());
     }
 
-    private static void Write(string path, ClaudeUsage usage)
+    private static void Store(string path, List<AiUsageWindow> reported, long now)
     {
-        var temp = path + "." + Guid.NewGuid().ToString("N");
-        try { File.WriteAllBytes(temp, JsonSerializer.SerializeToUtf8Bytes(usage)); File.Move(temp, path, true); }
-        finally { if (File.Exists(temp)) File.Delete(temp); }
+        try
+        {
+            // FileMode.Open never creates: turned off while this session was open, it leaves nothing behind.
+            using var stream = WhenFree(() => new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None));
+            if (Merge(ReadFrom(stream), reported, now) is not { } merged) return;
+            stream.SetLength(0);
+            stream.Write(JsonSerializer.SerializeToUtf8Bytes(merged));
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
     }
 }
