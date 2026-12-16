@@ -90,8 +90,11 @@ public sealed class OverviewViewModel : ObservableObject
     /// <summary>Live device state, shared with the Device page.</summary>
     public DashboardViewModel Device => _device;
 
-    /// <summary>How the tablet is connected right now; null while nothing is connected.</summary>
-    public string? ConnectionText
+    /// <summary>
+    /// How the tablet is connected right now. Always answers: with no path, it repeats the tablet state, so an agent
+    /// that cannot be read is not reported as a disconnected tablet.
+    /// </summary>
+    public string ConnectionText
     {
         get
         {
@@ -109,9 +112,9 @@ public sealed class OverviewViewModel : ObservableObject
                     : Strings.Format("OverviewConnectionWifiFormat", wireless));
             }
 
-            return paths.Count == 0
-                ? null
-                : Strings.Format("OverviewConnectionFormat", string.Join(" + ", paths));
+            return Strings.Format(
+                "OverviewConnectionFormat",
+                paths.Count == 0 ? _device.TabletStatusText : string.Join(" + ", paths));
         }
     }
 

@@ -11,10 +11,10 @@
 
 ## Dependências
 
-As versões e os hashes de tudo o que o build baixa ficam no repositório. Se algo mudar sem que estes arquivos mudem
+As versões e os hashes das dependências do build ficam no repositório. Se algo mudar sem que estes arquivos mudem
 junto, a restauração ou o build para com erro. **Não contorne o erro**: confira a origem do pacote antes de atualizar.
 
-**Windows (NuGet)**: `windows/*/packages.lock.json`, sempre em modo travado. Depois de trocar uma versão de propósito:
+**Windows (NuGet)**: `windows/*/packages.lock.json`, em modo travado por padrão. Depois de trocar uma versão de propósito:
 
 ```powershell
 dotnet restore windows\PanelOS.sln -p:RestoreLockedMode=false --force-evaluate
@@ -30,5 +30,6 @@ O script acrescenta os hashes novos, inclusive os do `aapt2` do Linux e do macOS
 Entradas de versões antigas não saem sozinhas: apague-as à mão.
 
 Revise o diff desses arquivos no pull request: só devem aparecer pacotes que você pretendia mudar. Ficam fora dessa
-verificação o SDK do .NET (`global.json` aceita a linha 8.0 a partir da 8.0.400), o JDK e o SDK do Android (baixados pelo Gradle/`sdkmanager`) e as
-imagens do Android que o Robolectric baixa só para os testes.
+verificação os `sources`/`javadoc` que só o Android Studio lê, o SensorProbe compilado de propósito com outra versão da
+biblioteca de sensores para comparação, o SDK do .NET (`global.json` aceita a linha 8.0 a partir da 8.0.400), o JDK e o
+SDK do Android (baixados pelo Gradle/`sdkmanager`) e as imagens do Android que o Robolectric baixa só para os testes.

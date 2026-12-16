@@ -29,7 +29,7 @@ public sealed class WifiBenchAdminTests
 
     private sealed class Peer : IDisposable
     {
-        public readonly string Directory = Path.Combine(Path.GetTempPath(), "PanelOS-Wifi-Test-Admin-" + Guid.NewGuid().ToString("N"));
+        public readonly string Directory = WifiTestRun.NewDirectoryPath();
         public readonly string SpkiPath, OfferPath;
         public readonly byte[] Spki;
         public Peer(CngKey key)
@@ -49,8 +49,8 @@ public sealed class WifiBenchAdminTests
     [TestMethod]
     public void Init_creates_the_identity_once_and_prints_only_the_public_host_id()
     {
-        var directory = Path.Combine(Path.GetTempPath(), "PanelOS-Wifi-Test-Admin-" + Guid.NewGuid().ToString("N"));
-        var store = new WifiIdentityStore(directory, WifiIdentityStore.TestKeyPrefix);
+        var directory = WifiTestRun.NewDirectoryPath();
+        var store = new WifiIdentityStore(directory, WifiTestRun.KeyPrefix);
         try
         {
             var first = Execute(new(WifiAdminCommand.Init), store);
@@ -213,7 +213,7 @@ public sealed class WifiBenchAdminTests
     [TestMethod]
     public void Actions_without_an_identity_say_so_instead_of_crashing()
     {
-        var directory = Path.Combine(Path.GetTempPath(), "PanelOS-Wifi-Test-NoIdentity-" + Guid.NewGuid().ToString("N"));
+        var directory = WifiTestRun.NewDirectoryPath();
         try
         {
             var store = new WifiIdentityStore(directory);
@@ -275,7 +275,7 @@ public sealed class WifiBenchAdminTests
             var ambiguous = command.Bind(command.Parse(args)).WifiAdmin;
             Assert.IsTrue(ambiguous.Enabled);
             Assert.AreEqual(WifiAdminCommand.None, ambiguous.Command);
-            var run = Execute(ambiguous, new WifiIdentityStore(Path.Combine(Path.GetTempPath(), "PanelOS-Wifi-Test-Never-" + Guid.NewGuid().ToString("N"))));
+            var run = Execute(ambiguous, new WifiIdentityStore(WifiTestRun.NewDirectoryPath()));
             Assert.AreEqual(WifiBenchAdmin.UsageError, run.Code);
         }
     }
@@ -359,16 +359,16 @@ public sealed class WifiBenchAdminTests
         Assert.IsFalse(WifiIdentityStore.DefaultKeyPrefix.StartsWith(WifiIdentityStore.TestKeyPrefix, StringComparison.Ordinal));
         Assert.AreEqual(WifiIdentityStore.DefaultKeyPrefix, new WifiIdentityStore().KeyPrefix, "production default");
         using var fixture = new WifiCoreTests.IdentityFixture();
-        Assert.IsTrue(fixture.State.RootKey.StartsWith(WifiIdentityStore.TestKeyPrefix, StringComparison.Ordinal));
-        Assert.IsTrue(fixture.State.ServerKey.StartsWith(WifiIdentityStore.TestKeyPrefix, StringComparison.Ordinal));
+        Assert.IsTrue(fixture.State.RootKey.StartsWith(WifiTestRun.KeyPrefix, StringComparison.Ordinal));
+        Assert.IsTrue(fixture.State.ServerKey.StartsWith(WifiTestRun.KeyPrefix, StringComparison.Ordinal));
         using var device = fixture.CreateDeviceKey();
-        Assert.IsTrue(device.KeyName!.StartsWith(WifiIdentityStore.TestKeyPrefix, StringComparison.Ordinal));
+        Assert.IsTrue(device.KeyName!.StartsWith(WifiTestRun.KeyPrefix, StringComparison.Ordinal));
     }
 
     [TestMethod]
     public void Creating_keys_with_the_wrong_prefix_for_the_directory_is_refused_before_any_key_exists()
     {
-        var temp = Path.Combine(Path.GetTempPath(), "PanelOS-WifiTest-Dir-" + Guid.NewGuid().ToString("N"));
+        var temp = WifiTestRun.NewDirectoryPath();
         // A temporary directory with the real prefix would be a way for a test to mint real-looking keys.
         Assert.ThrowsException<InvalidOperationException>(() => new WifiIdentityStore(temp).Create());
         // And the real directory with a test prefix would hide the real identity from every cleanup rule.

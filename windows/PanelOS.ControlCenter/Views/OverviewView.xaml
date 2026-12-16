@@ -185,9 +185,7 @@
                         <TextBlock Text="{Binding ConnectionText}"
                                    Style="{StaticResource PanelBodyText}"
                                    TextWrapping="Wrap"
-                                   Margin="0,10,0,0"
-                                   Visibility="{Binding ConnectionText,
-                                                        Converter={StaticResource TextToVisibility}}" />
+                                   Margin="0,10,0,0" />
                         <TextBlock Text="{Binding Device.TabletProtocolText}"
                                    Style="{StaticResource PanelMutedText}"
                                    Margin="0,10,0,0" />

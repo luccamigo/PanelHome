@@ -222,7 +222,17 @@ public sealed class OverviewViewModelTests
         Assert.AreEqual(expected, overview.ConnectionText);
 
         management.Publish(Snapshots.Idle());
-        Assert.IsNull(overview.ConnectionText, "Nothing connected, nothing claimed.");
+        Assert.AreEqual("Conexão: Desconectado", overview.ConnectionText);
+    }
+
+    [TestMethod]
+    public void TheConnectionLineNeverCallsAnUnreadableAgentADisconnectedTablet()
+    {
+        var (overview, device) = CreateConnected(new FakeManagementClient(), out _);
+
+        Assert.IsFalse(device.IsTabletConnected);
+        Assert.AreEqual("Conexão: " + device.TabletStatusText, overview.ConnectionText);
+        Assert.AreNotEqual("Conexão: Desconectado", overview.ConnectionText);
     }
 
     [TestMethod]
@@ -238,7 +248,7 @@ public sealed class OverviewViewModelTests
 
         client.Connected = [false];
         await wifi.RefreshAsync(CancellationToken.None);
-        Assert.IsNull(overview.ConnectionText, "Paired is not connected.");
+        Assert.AreEqual("Conexão: " + device.TabletStatusText, overview.ConnectionText, "Paired is not connected.");
 
         notified = 0;
         client.Connected = [true];

@@ -329,14 +329,14 @@ public sealed class WifiCoreTests
 
     internal sealed class IdentityFixture : IDisposable
     {
-        public string Directory { get; } = Path.Combine(Path.GetTempPath(), "PanelOS-Wifi-Test-" + Guid.NewGuid().ToString("N"));
+        public string Directory { get; } = WifiTestRun.NewDirectoryPath();
         public WifiIdentityStore Store { get; }
         public WifiIdentity State { get; }
         private readonly List<string> _deviceKeys = [];
-        public IdentityFixture() { Store = new(Directory, WifiIdentityStore.TestKeyPrefix); State = Store.Create(); }
+        public IdentityFixture() { Store = new(Directory, WifiTestRun.KeyPrefix); State = Store.Create(); }
         public CngKey CreateDeviceKey()
         {
-            var name = WifiIdentityStore.TestKeyPrefix + Guid.NewGuid().ToString("N");
+            var name = WifiTestRun.KeyPrefix + Guid.NewGuid().ToString("N");
             var key = CngKey.Create(CngAlgorithm.ECDsaP256, name,
                 new CngKeyCreationParameters { ExportPolicy = CngExportPolicies.None, KeyUsage = CngKeyUsages.Signing });
             _deviceKeys.Add(name); return key;
