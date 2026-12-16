@@ -21,7 +21,7 @@ dotnet restore windows\PanelOS.sln -p:RestoreLockedMode=false --force-evaluate
 ```
 
 O `nuget.config` da raiz só aceita pacotes do nuget.org, mesmo que o PC tenha outras fontes. No GitHub Actions e no
-empacotamento, `PanelRequirePinnedPackages=true` proíbe desligar o modo travado ou trocar a versão da biblioteca de sensores.
+empacotamento, `PanelRequirePinnedPackages=true` proíbe desligar o modo travado, trocar a versão da biblioteca de sensores ou usar um projeto sem o `packages.lock.json` versionado.
 
 **Android (Gradle)**: `gradle/verification-metadata.xml`, com SHA-256. Depois de trocar uma versão de propósito:
 
