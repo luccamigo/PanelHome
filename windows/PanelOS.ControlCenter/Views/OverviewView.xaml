@@ -182,6 +182,12 @@
                                    Style="{StaticResource PanelCardLabelText}" />
                         <controls:StatusBadge Level="{Binding Device.TabletLevel}"
                                               Text="{Binding Device.TabletStatusText}" />
+                        <TextBlock Text="{Binding ConnectionText}"
+                                   Style="{StaticResource PanelBodyText}"
+                                   TextWrapping="Wrap"
+                                   Margin="0,10,0,0"
+                                   Visibility="{Binding ConnectionText,
+                                                        Converter={StaticResource TextToVisibility}}" />
                         <TextBlock Text="{Binding Device.TabletProtocolText}"
                                    Style="{StaticResource PanelMutedText}"
                                    Margin="0,10,0,0" />

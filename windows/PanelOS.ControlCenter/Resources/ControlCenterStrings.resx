@@ -163,8 +163,13 @@
   <data name="TabletSessionLabel" xml:space="preserve"><value>Sessões desde o início</value></data>
   <data name="TabletSessionFormat" xml:space="preserve"><value>controle {0} • vídeo {1}</value></data>
   <data name="TabletTransportLabel" xml:space="preserve"><value>Transporte</value></data>
-  <data name="TabletTransportUnpublished" xml:space="preserve"><value>Não publicado pelo Management v1</value></data>
-  <data name="TabletTransportHint" xml:space="preserve"><value>O agente aceita a sessão por TCP local; qual caminho físico o tablet usou (USB nativo ou rede) não faz parte do snapshot de gerenciamento, então não é afirmado aqui.</value></data>
+  <data name="TabletTransportUsb" xml:space="preserve"><value>Cabo USB</value></data>
+  <data name="TabletTransportAdb" xml:space="preserve"><value>ADB (desenvolvimento)</value></data>
+  <data name="TabletTransportUnpublished" xml:space="preserve"><value>Não publicado pelo agente</value></data>
+  <data name="OverviewConnectionFormat" xml:space="preserve"><value>Conexão: {0}</value></data>
+  <data name="OverviewConnectionWifiOne" xml:space="preserve"><value>Wi-Fi, 1 aparelho conectado</value></data>
+  <data name="OverviewConnectionWifiFormat" xml:space="preserve"><value>Wi-Fi, {0} aparelhos conectados</value></data>
+  <data name="TabletTransportHint" xml:space="preserve"><value>O agente em execução não informou por onde o tablet conectou, então isso não é afirmado aqui. Uma versão atualizada do PanelHost informa.</value></data>
 
   <!-- ================================================================== -->
   <!-- Video                                                              -->

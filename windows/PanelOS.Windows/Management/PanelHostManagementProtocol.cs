@@ -117,7 +117,16 @@ public sealed record TabletManagementSnapshot(
     int? ProtocolVersion,
     ImmutableArray<string> NegotiatedFeatures,
     long ControlSessionGeneration,
-    long VideoSessionGeneration);
+    long VideoSessionGeneration,
+    // Additive Management v1 data: the carrier of the connected control session, null without one or from an older host.
+    string? Transport = null);
+
+/// <summary>Stable identifiers of <see cref="TabletManagementSnapshot.Transport"/>.</summary>
+public static class TabletTransports
+{
+    public const string Usb = "usb";
+    public const string Adb = "adb";
+}
 
 public sealed record DisplayManagementSnapshot(
     bool Connected,

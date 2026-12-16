@@ -23,6 +23,7 @@ internal sealed class PanelHostRuntimeState : IPanelVideoRuntimeObserver, IDispo
     private readonly TimeProvider _timeProvider;
     private readonly TimeSpan _videoPublishInterval;
     private readonly DateTimeOffset _startedAtUtc;
+    private readonly string? _transport;
     private PanelHostSnapshot _snapshot;
     private DateTimeOffset _lastVideoPublishedAtUtc = DateTimeOffset.MinValue;
     private long _controlGeneration;
@@ -34,10 +35,12 @@ internal sealed class PanelHostRuntimeState : IPanelVideoRuntimeObserver, IDispo
         TimeSpan? videoPublishInterval = null,
         int? processId = null,
         string? version = null,
-        DateTimeOffset? startedAtUtc = null)
+        DateTimeOffset? startedAtUtc = null,
+        string? transport = null)
     {
         _timeProvider = timeProvider ?? TimeProvider.System;
         _videoPublishInterval = videoPublishInterval ?? DefaultVideoPublishInterval;
+        _transport = transport;
         _startedAtUtc = startedAtUtc ?? _timeProvider.GetUtcNow();
         var hostVersion = version ??
             Assembly.GetEntryAssembly()?.GetName().Version?.ToString();
@@ -99,6 +102,7 @@ internal sealed class PanelHostRuntimeState : IPanelVideoRuntimeObserver, IDispo
                 ProtocolVersion = protocolVersion,
                 NegotiatedFeatures = [.. features],
                 ControlSessionGeneration = generation,
+                Transport = _transport,
             },
         });
         return generation;
@@ -114,6 +118,7 @@ internal sealed class PanelHostRuntimeState : IPanelVideoRuntimeObserver, IDispo
                     ControlConnected = false,
                     ProtocolVersion = null,
                     NegotiatedFeatures = [],
+                    Transport = null,
                 },
             });
 

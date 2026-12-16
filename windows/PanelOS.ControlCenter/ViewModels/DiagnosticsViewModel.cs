@@ -515,15 +515,19 @@ public sealed class DiagnosticsViewModel : ObservableObject
                     sessions.VideoSessionGeneration)
                 : Strings.Get("NotAvailableSymbol")));
 
-        // Which physical path the tablet used is not part of the management
-        // snapshot, so it is reported as unpublished rather than guessed from
-        // the port the session arrived on.
+        // The agent publishes the carrier of a connected tablet. When it did
+        // not, the row says so rather than guessing from the port.
+        var connected = _runtimeSnapshot?.Tablet is { ControlConnected: true } session ? session : null;
         Add(DiagnosticSection.Transport, new DiagnosticRow(
             Strings.Get("TabletTransportLabel"),
-            Strings.Get("TabletTransportUnpublished"),
+            connected is null && _runtimeSnapshot is not null
+                ? Strings.Get("NotAvailableSymbol")
+                : DashboardViewModel.DescribeTransport(connected?.Transport),
             PanelStatusLevel.Neutral,
             null,
-            Strings.Get("TabletTransportHint")));
+            _runtimeSnapshot is null || connected is { Transport: null }
+                ? Strings.Get("TabletTransportHint")
+                : null));
     }
 
     private void AddDisplayRows(PanelDriverSnapshot snapshot)

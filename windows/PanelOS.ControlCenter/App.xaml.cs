@@ -99,7 +99,10 @@ public partial class App : Application
             _panelHost,
             uiScheduler,
             _managementClient);
-        var overview = new OverviewViewModel(device);
+        // Wi-Fi pairing talks to the process that owns the WiFi identity through a user-only pipe. With no such
+        // process (the default) the page just reports that Wi-Fi is off.
+        _wifi = new WifiPairingViewModel(new WifiAdminClient(), new QrCoderEncoder(), new ConfirmationService());
+        var overview = new OverviewViewModel(device, _wifi);
         var streamDeck = new StreamDeckEditorViewModel(
             configurationStore,
             new StreamDeckEditorServices
@@ -123,9 +126,6 @@ public partial class App : Application
             _panelHost,
             adb);
 
-        // Wi-Fi pairing talks to the process that owns the WiFi identity through a user-only pipe. With no such
-        // process (the default) the page just reports that Wi-Fi is off.
-        _wifi = new WifiPairingViewModel(new WifiAdminClient(), new QrCoderEncoder(), new ConfirmationService());
         var integrations = new IntegrationsViewModel(
             new PanelOS.Windows.Management.LocalIntegrationAdminClient(),
             new PanelOS.Windows.Management.ClaudeHookInstaller(

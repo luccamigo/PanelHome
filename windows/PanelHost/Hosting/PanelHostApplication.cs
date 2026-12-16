@@ -110,7 +110,7 @@ internal static class PanelHostApplication
         PanelHostOptions options)
     {
         services.AddSingleton(options);
-        services.AddSingleton(_ => new PanelHostRuntimeState());
+        services.AddSingleton(_ => new PanelHostRuntimeState(transport: options.TransportName));
         services.AddSingleton<LocalNoticeBroker>();
         services.AddSingleton<LocalIntegrationSettingsStore>();
         services.AddSingleton(provider => new LocalIntegrationService(

@@ -47,7 +47,9 @@ public sealed class PanelHostManagementTests
             TimeSpan.FromSeconds(1),
             processId: 42,
             version: "1.2.3",
-            startedAtUtc: clock.GetUtcNow());
+            startedAtUtc: clock.GetUtcNow(),
+            transport: TabletTransports.Usb);
+        Assert.IsNull(state.Snapshot.Tablet.Transport, "No session, no carrier.");
         var notifications = 0;
         state.SnapshotChanged += (_, _) => notifications++;
 
@@ -78,6 +80,7 @@ public sealed class PanelHostManagementTests
         Assert.AreEqual(1920, snapshot.Display.Width);
         Assert.IsTrue(snapshot.Tablet.ControlConnected);
         Assert.IsTrue(snapshot.Tablet.VideoConnected);
+        Assert.AreEqual("usb", snapshot.Tablet.Transport);
         CollectionAssert.AreEqual(
             new[] { "desktop", "touch" },
             snapshot.Tablet.NegotiatedFeatures.ToArray());
@@ -92,6 +95,7 @@ public sealed class PanelHostManagementTests
         state.SessionDisconnected(videoGeneration);
         snapshot = state.Snapshot;
         Assert.IsFalse(snapshot.Tablet.ControlConnected);
+        Assert.IsNull(snapshot.Tablet.Transport);
         Assert.IsFalse(snapshot.Tablet.VideoConnected);
         Assert.IsFalse(snapshot.Video.Connected);
         Assert.IsTrue(notifications >= 5);

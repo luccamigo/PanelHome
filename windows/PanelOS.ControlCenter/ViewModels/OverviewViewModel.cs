@@ -64,21 +64,56 @@ public sealed class PanelProblem
 /// <remarks>
 /// It owns no state of its own beyond the problem list: every fact comes from
 /// <see cref="Device"/>, so this page and the Device page cannot drift apart.
+/// The one exception is who is connected over Wi-Fi, which only the Wi-Fi page
+/// knows because another process owns that session.
 /// </remarks>
 public sealed class OverviewViewModel : ObservableObject
 {
     private readonly DashboardViewModel _device;
 
-    public OverviewViewModel(DashboardViewModel device)
+    private readonly WifiPairingViewModel? _wifi;
+
+    public OverviewViewModel(DashboardViewModel device, WifiPairingViewModel? wifi = null)
     {
         ArgumentNullException.ThrowIfNull(device);
         _device = device;
+        _wifi = wifi;
         _device.SnapshotChanged += (_, _) => Rebuild();
+        if (_wifi is not null)
+        {
+            _wifi.Devices.CollectionChanged += (_, _) => OnPropertyChanged(nameof(ConnectionText));
+        }
+
         Rebuild();
     }
 
     /// <summary>Live device state, shared with the Device page.</summary>
     public DashboardViewModel Device => _device;
+
+    /// <summary>How the tablet is connected right now; null while nothing is connected.</summary>
+    public string? ConnectionText
+    {
+        get
+        {
+            var paths = new List<string>();
+            if (_device.IsTabletConnected)
+            {
+                paths.Add(_device.TabletTransportText);
+            }
+
+            var wireless = _wifi?.Devices.Count(item => item.Connected) ?? 0;
+            if (wireless > 0)
+            {
+                paths.Add(wireless == 1
+                    ? Strings.Get("OverviewConnectionWifiOne")
+                    : Strings.Format("OverviewConnectionWifiFormat", wireless));
+            }
+
+            return paths.Count == 0
+                ? null
+                : Strings.Format("OverviewConnectionFormat", string.Join(" + ", paths));
+        }
+    }
 
     /// <summary>
     /// Everything that needs attention, worst first. Empty is the good case and
@@ -123,6 +158,7 @@ public sealed class OverviewViewModel : ObservableObject
         };
 
         OnPropertyChanged(nameof(HasProblems));
+        OnPropertyChanged(nameof(ConnectionText));
         OnPropertyChanged(nameof(HealthLevel));
         OnPropertyChanged(nameof(HealthText));
         OnPropertyChanged(nameof(HealthDetail));

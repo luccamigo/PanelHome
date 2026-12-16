@@ -134,14 +134,13 @@
                                       Value="{Binding TabletSessionText}" />
 
                     <!--
-                        Which physical path the tablet used - USB nativo or the
-                        network - is not part of the management snapshot, so it
-                        is reported as unpublished rather than inferred from the
-                        port the session arrived on.
+                        The agent publishes the carrier of the session. An older
+                        agent does not, and then the row says so rather than
+                        inferring it from the port the session arrived on.
                     -->
                     <controls:FactRow Label="{res:Loc TabletTransportLabel}"
-                                      Value="{res:Loc TabletTransportUnpublished}"
-                                      Hint="{res:Loc TabletTransportHint}" />
+                                      Value="{Binding TabletTransportText}"
+                                      Hint="{Binding TabletTransportHint}" />
 
                     <!--
                         With a session the rows above already say everything; the

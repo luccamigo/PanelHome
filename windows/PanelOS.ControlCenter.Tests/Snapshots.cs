@@ -26,7 +26,8 @@ internal static class Snapshots
             ProtocolVersion: 1,
             NegotiatedFeatures: ["desktop", "touch", "stream_deck"],
             ControlSessionGeneration: 2,
-            VideoSessionGeneration: 2),
+            VideoSessionGeneration: 2,
+            Transport: TabletTransports.Usb),
         Display = new DisplayManagementSnapshot(true, "Running", 1920, 1200, 60),
         Video = new VideoManagementSnapshot
         {

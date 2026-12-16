@@ -1,8 +1,10 @@
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using PanelOS.ControlCenter.Services;
 using PanelOS.ControlCenter.ViewModels;
 using PanelOS.Windows.Driver;
 using PanelOS.Windows.Host;
 using PanelOS.Windows.Management;
+using PanelOS.Windows.Wifi;
 
 namespace PanelOS.ControlCenter.Tests;
 
@@ -203,6 +205,68 @@ public sealed class OverviewViewModelTests
             item.Technical == "sensor_unavailable");
         StringAssert.Contains(problem.Title, "telemetria");
         Assert.AreEqual(PanelStatusLevel.Warning, problem.Level);
+    }
+
+    [TestMethod]
+    [DataRow(TabletTransports.Usb, "Conexão: Cabo USB")]
+    [DataRow(TabletTransports.Adb, "Conexão: ADB (desenvolvimento)")]
+    [DataRow(null, "Conexão: Não publicado pelo agente")]
+    public void TheConnectionLineSaysOnlyWhatTheAgentPublished(string? transport, string expected)
+    {
+        var management = new FakeManagementClient();
+        var (overview, _) = CreateConnected(management, out _);
+        var healthy = Snapshots.Healthy();
+
+        management.Publish(healthy with { Tablet = healthy.Tablet with { Transport = transport } });
+
+        Assert.AreEqual(expected, overview.ConnectionText);
+
+        management.Publish(Snapshots.Idle());
+        Assert.IsNull(overview.ConnectionText, "Nothing connected, nothing claimed.");
+    }
+
+    [TestMethod]
+    public async Task TheConnectionLineFollowsTheDevicesConnectedOverWifi()
+    {
+        var management = new FakeManagementClient();
+        var client = new WifiClient();
+        var wifi = new WifiPairingViewModel(client, new QrCoderEncoder(), new ConfirmationService());
+        var (connected, device) = CreateConnected(management, out _);
+        var overview = new OverviewViewModel(device, wifi);
+        var notified = 0;
+        overview.PropertyChanged += (_, args) => notified += args.PropertyName == nameof(overview.ConnectionText) ? 1 : 0;
+
+        client.Connected = [false];
+        await wifi.RefreshAsync(CancellationToken.None);
+        Assert.IsNull(overview.ConnectionText, "Paired is not connected.");
+
+        notified = 0;
+        client.Connected = [true];
+        await wifi.RefreshAsync(CancellationToken.None);
+        Assert.AreEqual("Conexão: Wi-Fi, 1 aparelho conectado", overview.ConnectionText);
+        Assert.IsTrue(notified > 0);
+
+        client.Connected = [true, true];
+        await wifi.RefreshAsync(CancellationToken.None);
+        Assert.AreEqual("Conexão: Wi-Fi, 2 aparelhos conectados", overview.ConnectionText);
+
+        management.Publish(Snapshots.Healthy());
+        Assert.AreEqual("Conexão: Cabo USB + Wi-Fi, 2 aparelhos conectados", overview.ConnectionText);
+        Assert.AreEqual("Conexão: Cabo USB", connected.ConnectionText);
+
+        client.Connected = null;
+        await wifi.RefreshAsync(CancellationToken.None);
+        Assert.AreEqual("Conexão: Cabo USB", overview.ConnectionText, "The Wi-Fi window closed.");
+    }
+
+    private sealed class WifiClient : IWifiAdminClient
+    {
+        public bool[]? Connected;
+        public Task<WifiAdminResponse> SendAsync(WifiAdminRequest request, CancellationToken cancellationToken) =>
+            Task.FromResult(Connected is null
+                ? new WifiAdminResponse(false, WifiAdminProtocol.ErrorUnavailable, null)
+                : new WifiAdminResponse(true, null, new WifiAdminStatus(true, 100, "192.168.15.4", 40002, 40001, null,
+                    [.. Connected.Select((value, index) => new WifiAdminDevice(new string((char)('A' + index), 64), "Tablet", "Active", null, value))])));
     }
 
     private static (OverviewViewModel Overview, DashboardViewModel Device) Create(

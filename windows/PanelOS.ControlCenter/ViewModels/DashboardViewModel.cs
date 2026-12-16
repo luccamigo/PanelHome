@@ -476,6 +476,24 @@ public sealed class DashboardViewModel : ObservableObject
             ? string.Join(", ", features)
             : Strings.Get("TabletNoFeatures");
 
+    /// <summary>The carrier the agent reports for the connected tablet; never inferred from the port or from settings.</summary>
+    public string TabletTransportText => _runtimeSnapshot?.Tablet is { ControlConnected: true } tablet
+        ? DescribeTransport(tablet.Transport)
+        : Absent;
+
+    public string? TabletTransportHint =>
+        _runtimeSnapshot?.Tablet is { ControlConnected: true, Transport: null }
+            ? Strings.Get("TabletTransportHint")
+            : null;
+
+    internal static string DescribeTransport(string? transport) => transport switch
+    {
+        TabletTransports.Usb => Strings.Get("TabletTransportUsb"),
+        TabletTransports.Adb => Strings.Get("TabletTransportAdb"),
+        null => Strings.Get("TabletTransportUnpublished"),
+        _ => transport,
+    };
+
     public string TabletControlText => _runtimeSnapshot?.Tablet is { } tablet
         ? tablet.ControlConnected
             ? Strings.Get("Connected")
@@ -858,6 +876,8 @@ public sealed class DashboardViewModel : ObservableObject
         OnPropertyChanged(nameof(TabletDetail));
         OnPropertyChanged(nameof(TabletProtocolText));
         OnPropertyChanged(nameof(TabletFeaturesText));
+        OnPropertyChanged(nameof(TabletTransportText));
+        OnPropertyChanged(nameof(TabletTransportHint));
         OnPropertyChanged(nameof(TabletControlText));
         OnPropertyChanged(nameof(TabletControlLevel));
         OnPropertyChanged(nameof(TabletVideoText));

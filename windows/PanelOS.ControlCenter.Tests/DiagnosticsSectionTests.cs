@@ -60,9 +60,8 @@ public sealed class DiagnosticsSectionTests
             group => group.Section == DiagnosticSection.Transport);
         var row = transport.Rows.Single(item => item.Label == "Transporte");
 
-        // The agent accepts the session over a local socket; which physical
-        // path the tablet used is not in the snapshot, so it is reported as
-        // unpublished instead of inferred from the port.
+        // Without a snapshot nothing says which path the tablet used, so it is
+        // reported as unpublished instead of inferred from the port.
         StringAssert.Contains(row.Value, "Não publicado");
         Assert.IsTrue(row.HasHint);
     }

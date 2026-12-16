@@ -1,6 +1,7 @@
 using PanelHost.Transport;
 using PanelHost.Security.Wifi;
 using PanelHost.Video;
+using PanelOS.Windows.Management;
 
 namespace PanelHost.Hosting;
 
@@ -37,7 +38,7 @@ internal sealed record PanelHostOptions
 
     internal bool RunsTelemetryCommand => DumpSensors || TelemetryDebugCpu;
     internal bool RunsTouchSelfTest => TouchSelfTest || TouchSelfTestPrimary;
-    internal string TransportName => Transport == PanelHostTransportKind.Usb ? "usb" : "adb";
+    internal string TransportName => Transport == PanelHostTransportKind.Usb ? TabletTransports.Usb : TabletTransports.Adb;
 
     internal TransportBenchmarkOptions? CreateBenchmarkOptions() => TransportBenchmark
         ? new TransportBenchmarkOptions(
