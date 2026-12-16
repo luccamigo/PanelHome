@@ -23,9 +23,9 @@ public sealed class ClaudeHookDeploymentTests
         return exe;
     }
 
-    private static (int Exit, string Out, string Err) RunInstalled(string exe, string stdin)
+    private static (int Exit, string Out, string Err) RunInstalled(string exe, string stdin, params string[] arguments)
     {
-        var start = new ProcessStartInfo(exe)
+        var start = new ProcessStartInfo(exe, arguments)
         {
             RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
             UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe)!,
@@ -94,5 +94,26 @@ public sealed class ClaudeHookDeploymentTests
                 Assert.AreEqual("", error.Trim());
             }
         });
+    }
+
+    [TestMethod]
+    public void Installed_status_line_prints_the_quota_and_stores_it_next_to_itself()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "PanelOS-StatusLineTest-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var folder = Path.Combine(directory, "statusline");
+            var installer = new ClaudeHookInstaller(Path.Combine(directory, "settings.json"), BuiltHook(), folder, ClaudeSettingsEntry.UsageStatusLine);
+            installer.Install(installer.Preview());
+            var resetsAt = DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeSeconds();
+            var (exit, output, error) = RunInstalled(Path.Combine(folder, "PanelOS.ClaudeHook.exe"),
+                $$$"""{"cwd":"C:\\á","rate_limits":{"five_hour":{"used_percentage":12.4,"resets_at":{{{resetsAt}}} } } }""", ClaudeUsageFile.StatusLineArgument);
+            Assert.AreEqual((0, "5 h: 12%", ""), (exit, output, error));
+            Assert.AreEqual(12.4, ClaudeUsageFile.Read(Path.Combine(folder, ClaudeUsageFile.FileName))!.Windows.Single().UsedPercent);
+            installer.Remove(installer.PreviewRemoval());
+            Assert.IsFalse(Directory.Exists(folder));
+        }
+        finally { Directory.Delete(directory, true); }
     }
 }

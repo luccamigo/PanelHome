@@ -130,6 +130,10 @@ internal fun SettingsScreen(
                                 monitoring.preferences.audioPage,
                                 { onMonitoringPreferences(monitoring.preferences.copy(audioPage = it)) })
                             Separator()
+                            SettingSwitchRow("Página Uso", "Cota usada do Codex e do Claude Code e quando ela renova.",
+                                monitoring.preferences.usagePage,
+                                { onMonitoringPreferences(monitoring.preferences.copy(usagePage = it)) })
+                            Separator()
                             SettingSwitchRow("Mostrar avisos no modo Desktop", "Informação e sucesso aparecem como uma fita sem capturar toque.",
                                 monitoring.preferences.noticesOnDesktop,
                                 { onMonitoringPreferences(monitoring.preferences.copy(noticesOnDesktop = it)) })

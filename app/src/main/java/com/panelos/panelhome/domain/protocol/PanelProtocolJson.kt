@@ -112,6 +112,7 @@ object PanelProtocolJson {
                 }
 
             is AudioMixerStateMessage -> AudioMixerJson.encode(json, message)
+            is AiUsageStateMessage -> AiUsageJson.encode(json, message)
 
             is StreamDeckLayoutMessage -> json
                 .put("revision", message.revision)
@@ -365,6 +366,7 @@ object PanelProtocolJson {
                 PanelMessageType.LOOP_MEDIA_CHUNK -> rejectingInvalid { decodeLoopMediaChunk(json) }
 
                 PanelMessageType.AUDIO_MIXER_STATE -> rejectingInvalid { AudioMixerJson.decodeState(json) }
+                PanelMessageType.AI_USAGE_STATE -> rejectingInvalid { AiUsageJson.decodeState(json) }
 
                 PanelMessageType.PING -> PingMessage
                 PanelMessageType.PONG -> PongMessage
@@ -464,7 +466,7 @@ object PanelProtocolJson {
         if (it < 0) throw JSONException("$name must be nonnegative")
     }
 
-    /** loop_media.* and audio_mixer.* content errors drop the message; the session stays up. */
+    /** loop_media.*, audio_mixer.* and ai_usage.* content errors drop the message; the session stays up. */
     private inline fun <T> rejectingInvalid(block: () -> T): T = try {
         block()
     } catch (error: JSONException) {

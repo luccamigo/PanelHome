@@ -1,0 +1,179 @@
+using System.Text;
+using System.Text.Json;
+using PanelHost.Protocol;
+using PanelOS.Windows;
+using PanelOS.Windows.Management;
+
+namespace PanelHost.Services;
+
+/// <summary>Where the numbers come from. Only files of this user on this PC; no login, no network.</summary>
+internal sealed record AiUsageSources(string CodexSessions, string ClaudeUsage, string ClaudeProjects)
+{
+    public static AiUsageSources ForCurrentUser()
+    {
+        var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var codex = Environment.GetEnvironmentVariable("CODEX_HOME") is { Length: > 0 } custom
+            ? custom : Path.Combine(profile, ".codex");
+        return new(
+            Path.Combine(codex, "sessions"),
+            Path.Combine(PanelOSPaths.LocalDataDirectory, ClaudeSettingsEntry.UsageStatusLine.FolderName, ClaudeUsageFile.FileName),
+            Path.Combine(profile, ".claude", "projects"));
+    }
+}
+
+/// <summary>
+/// Reads the quota Codex writes in its own session files and the one the Claude Code status line left for PanelOS.
+/// The session files hold private conversations: only the quota numbers of the quota lines leave this class.
+/// </summary>
+internal sealed class AiUsageService(AiUsageSources sources, TimeProvider? time = null)
+{
+    /// <summary>A session that wrote something this recently counts as active.</summary>
+    internal static readonly TimeSpan ActiveFor = TimeSpan.FromMinutes(5);
+    private const int MaximumFilesRead = 8;
+    private static readonly int[] TailSizes = [256 * 1024, 4 * 1024 * 1024];
+
+    private sealed record Reading(long ReadAt, IReadOnlyList<AiUsageWindow> Windows);
+    private sealed record Cached(long Length, DateTime WrittenAt, Reading? Reading);
+    private readonly TimeProvider _time = time ?? TimeProvider.System;
+    private readonly object _gate = new();
+    private Dictionary<string, Cached> _codexCache = new(StringComparer.OrdinalIgnoreCase);
+
+    public AiUsageStateMessage Read()
+    {
+        lock (_gate) return new() { Tools = [Guard("codex", ReadCodex), Guard("claude", ReadClaude)] };
+    }
+
+    /// <summary>A file in use or without permission costs one reading of one tool, never the session.</summary>
+    private static AiUsageToolMessage Guard(string id, Func<AiUsageToolMessage> read)
+    {
+        try { return read() with { Id = id }; }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        { return new() { Id = id, Status = AiUsageStatus.Waiting }; }
+    }
+
+    private AiUsageToolMessage ReadClaude()
+    {
+        if (ClaudeUsageFile.Read(sources.ClaudeUsage) is not { } usage) return new();
+        // Only the modification time of the session files; their content is never opened.
+        var active = Directory.Exists(sources.ClaudeProjects)
+            ? CountActive(Directory.EnumerateDirectories(sources.ClaudeProjects)
+                .SelectMany(project => Directory.EnumerateFiles(project, "*.jsonl")).Select(File.GetLastWriteTimeUtc))
+            : 0;
+        return Tool(active, usage.ReadAt > 0 && usage.Windows.Count > 0 ? new(usage.ReadAt, usage.Windows) : null);
+    }
+
+    private AiUsageToolMessage ReadCodex()
+    {
+        if (!Directory.Exists(sources.CodexSessions)) return new();
+        // Asked file by file: the directory listing may keep an old time while Codex holds the file open.
+        var files = Directory.EnumerateFiles(sources.CodexSessions, "rollout-*.jsonl", SearchOption.AllDirectories)
+            .Select(path => (Path: path, WrittenAt: File.GetLastWriteTimeUtc(path)))
+            .OrderByDescending(file => file.WrittenAt).ToList();
+        var cache = new Dictionary<string, Cached>(StringComparer.OrdinalIgnoreCase);
+        Reading? latest = null;
+        foreach (var (path, writtenAt) in files.Take(MaximumFilesRead))
+        {
+            // No line can be newer than its file, so older files cannot win.
+            if (latest is not null && new DateTimeOffset(writtenAt).ToUnixTimeSeconds() < latest.ReadAt) break;
+            Cached entry;
+            try
+            {
+                var length = new FileInfo(path).Length;
+                entry = _codexCache.TryGetValue(path, out var known) && known.Length == length && known.WrittenAt == writtenAt
+                    ? known : new(length, writtenAt, ReadLastQuota(path));
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { continue; }
+            cache[path] = entry;
+            if (entry.Reading is { } reading && (latest is null || reading.ReadAt > latest.ReadAt)) latest = reading;
+        }
+        _codexCache = cache;
+        return Tool(CountActive(files.Select(file => file.WrittenAt)), latest);
+    }
+
+    private int CountActive(IEnumerable<DateTime> times)
+    {
+        var since = _time.GetUtcNow().UtcDateTime - ActiveFor;
+        return Math.Min(times.Count(written => written >= since), AiUsageProtocolLimits.MaximumSessions);
+    }
+
+    private AiUsageToolMessage Tool(int activeSessions, Reading? reading)
+    {
+        if (reading is null) return new() { Status = AiUsageStatus.Waiting, ActiveSessions = activeSessions };
+        var now = _time.GetUtcNow().ToUnixTimeSeconds();
+        return new()
+        {
+            Status = AiUsageStatus.Ready,
+            ActiveSessions = activeSessions,
+            ReadAt = reading.ReadAt,
+            Windows = reading.Windows.Take(AiUsageProtocolLimits.MaximumWindows).Select(window => new AiUsageWindowMessage
+            {
+                Minutes = window.Minutes,
+                UsedPercent = (int)Math.Round(window.UsedPercent, MidpointRounding.AwayFromZero),
+                ResetsAt = window.ResetsAt,
+                Renewed = window.ResetsAt <= now,
+            }).ToList(),
+        };
+    }
+
+    private static Reading? ReadLastQuota(string path)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        var length = stream.Length;
+        foreach (var size in TailSizes)
+        {
+            var start = Math.Max(0, length - size);
+            stream.Seek(start, SeekOrigin.Begin);
+            var bytes = new byte[length - start];
+            var count = stream.ReadAtLeast(bytes, bytes.Length, throwOnEndOfStream: false);
+            if (LastQuota(bytes.AsSpan(0, count)) is { } reading) return reading;
+            if (start == 0) break;
+        }
+        return null;
+    }
+
+    /// <summary>From the end to the start. A cut first or last line is not valid JSON and is skipped.</summary>
+    private static Reading? LastQuota(ReadOnlySpan<byte> tail)
+    {
+        while (!tail.IsEmpty)
+        {
+            var newline = tail.LastIndexOf((byte)'\n');
+            var line = tail[(newline + 1)..];
+            tail = newline < 0 ? default : tail[..newline];
+            if (line.IndexOf("\"token_count\""u8) >= 0 && line.IndexOf("\"rate_limits\""u8) >= 0 && ParseQuota(line) is { } reading) return reading;
+        }
+        return null;
+    }
+
+    private static Reading? ParseQuota(ReadOnlySpan<byte> line)
+    {
+        try
+        {
+            using var json = JsonDocument.Parse(Encoding.UTF8.GetString(line), new JsonDocumentOptions { MaxDepth = 32 });
+            var root = json.RootElement;
+            if (Text(root, "type") != "event_msg" || Child(root, "payload") is not { } payload ||
+                Text(payload, "type") != "token_count" || Child(payload, "rate_limits") is not { } limits ||
+                Text(limits, "limit_id") is not (null or "codex") ||
+                !DateTimeOffset.TryParse(Text(root, "timestamp"), System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.AssumeUniversal, out var at)) return null;
+            var windows = new List<AiUsageWindow>();
+            foreach (var name in new[] { "primary", "secondary" })
+            {
+                if (Child(limits, name) is { } window && Number(window, "used_percent") is { } used &&
+                    Number(window, "window_minutes") is { } minutes && Number(window, "resets_at") is { } resets &&
+                    minutes is > 0 and <= 527040 && resets is > 0 and < 253402300800 &&
+                    new AiUsageWindow((int)minutes, Math.Clamp(used, 0, 100), (long)resets) is var valid && ClaudeUsageFile.IsValid(valid))
+                    windows.Add(valid);
+            }
+            return windows.Count == 0 ? null : new(at.ToUnixTimeSeconds(), windows.DistinctBy(window => window.Minutes).OrderBy(window => window.Minutes).ToList());
+        }
+        // InvalidOperationException: a string with half a surrogate pair.
+        catch (Exception error) when (error is JsonException or InvalidOperationException) { return null; }
+    }
+
+    private static JsonElement? Child(JsonElement value, string name) =>
+        value.ValueKind == JsonValueKind.Object && value.TryGetProperty(name, out var child) && child.ValueKind == JsonValueKind.Object ? child : null;
+    private static string? Text(JsonElement value, string name) =>
+        value.ValueKind == JsonValueKind.Object && value.TryGetProperty(name, out var child) && child.ValueKind == JsonValueKind.String ? child.GetString() : null;
+    private static double? Number(JsonElement value, string name) =>
+        value.TryGetProperty(name, out var child) && child.ValueKind == JsonValueKind.Number && child.TryGetDouble(out var number) ? number : null;
+}

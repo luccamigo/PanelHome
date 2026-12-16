@@ -9,6 +9,7 @@ import com.panelos.panelhome.domain.model.FpsState
 import com.panelos.panelhome.domain.model.PanelData
 import com.panelos.panelhome.domain.model.PanelMode
 import com.panelos.panelhome.domain.model.StreamDeckLayout
+import com.panelos.panelhome.domain.protocol.AiUsageStateMessage
 import com.panelos.panelhome.domain.protocol.LoopMediaKind
 import java.io.File
 
@@ -34,8 +35,17 @@ data class PanelUiState(
     val integrations: LocalIntegrationsState = LocalIntegrationsState(),
     val loopMedia: LoopMediaUiState = LoopMediaUiState(),
     val audioMixer: AudioMixerUiState = AudioMixerUiState(),
+    val aiUsage: AiUsageUiState = AiUsageUiState(),
     /** FPS of the app in front on the PC. Born [FpsState.Unavailable]: nothing produces it yet. */
     val fps: FpsState = FpsState.Unavailable,
+)
+
+/** The Uso page. */
+data class AiUsageUiState(
+    /** The last host that connected sends the quotas. Kept while disconnected, like the other pages. */
+    val negotiated: Boolean = false,
+    /** Null until the PC speaks, and again as soon as the connection drops. */
+    val usage: AiUsageStateMessage? = null,
 )
 
 enum class LoopMediaPhase {

@@ -126,11 +126,13 @@ public partial class App : Application
             _panelHost,
             adb);
 
+        var claudeSettings = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude", "settings.json");
+        var claudeProgram = Path.Combine(AppContext.BaseDirectory, "PanelOS.ClaudeHook.exe");
         var integrations = new IntegrationsViewModel(
             new PanelOS.Windows.Management.LocalIntegrationAdminClient(),
-            new PanelOS.Windows.Management.ClaudeHookInstaller(
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude", "settings.json"),
-                Path.Combine(AppContext.BaseDirectory, "PanelOS.ClaudeHook.exe")),
+            new PanelOS.Windows.Management.ClaudeHookInstaller(claudeSettings, claudeProgram),
+            new PanelOS.Windows.Management.ClaudeHookInstaller(claudeSettings, claudeProgram,
+                entry: PanelOS.Windows.Management.ClaudeSettingsEntry.UsageStatusLine),
             new ClipboardService(), new ConfirmationService());
 
         RetireLegacyPanelHostStartupEntry(logBuffer);

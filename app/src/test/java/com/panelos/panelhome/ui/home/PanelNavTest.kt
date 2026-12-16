@@ -106,4 +106,21 @@ class PanelNavTest {
         assertEquals(2, onlyAudio.pageCount)
         assertNull(full.audioPage)
     }
+
+    @Test
+    fun usageSitsBetweenAudioAndMediaAndWorksWithoutThem() {
+        val all = full.copy(hasAudio = true, hasUsage = true)
+        assertEquals(6, all.audioPage)
+        assertEquals(7, all.usagePage)
+        assertEquals(8, all.mediaPage)
+        assertEquals(9, all.pageCount)
+        assertEquals(NavDestination.AUDIO, all.destinationOf(6))
+        assertEquals(NavDestination.USAGE, all.destinationOf(7))
+        assertEquals(listOf(NavDestination.AUDIO, NavDestination.USAGE, NavDestination.MEDIA), all.destinations.takeLast(3))
+
+        val onlyUsage = HomeLayout(streamDeckPageCount = 0, hasUsage = true)
+        assertEquals(1, onlyUsage.usagePage)
+        assertEquals(1, onlyUsage.firstPageOf(NavDestination.USAGE))
+        assertNull(full.usagePage)
+    }
 }

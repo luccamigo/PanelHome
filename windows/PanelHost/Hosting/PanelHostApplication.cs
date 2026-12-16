@@ -234,6 +234,8 @@ internal static class PanelHostApplication
             provider.GetRequiredService<ILogger<AudioMixerService>>(),
             journalPath: PanelOSPaths.OpenMicrophonesFile));
 
+        services.AddSingleton(_ => new AiUsageService(AiUsageSources.ForCurrentUser()));
+
         services.AddSingleton<IPanelTransport>(provider =>
             options.Transport == PanelHostTransportKind.Usb
                 ? new NativeUsbTransport(
@@ -254,7 +256,8 @@ internal static class PanelHostApplication
             permissions: provider.GetRequiredService<ClaudePermissionBroker>(),
             termination: provider.GetRequiredService<ProcessTerminationService>(),
             loopMediaService: provider.GetRequiredService<LoopMediaService>(),
-            audioMixer: provider.GetRequiredService<AudioMixerService>()));
+            audioMixer: provider.GetRequiredService<AudioMixerService>(),
+            aiUsage: provider.GetRequiredService<AiUsageService>()));
         services.AddSingleton<PanelHostServer>(provider => new(
             provider.GetRequiredService<PanelClientSession>(),
             provider.GetRequiredService<IPanelTransport>().Listen(PanelChannelId.Control),

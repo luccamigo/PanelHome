@@ -22,19 +22,21 @@ public sealed record ClaudeHookRemovalPreview(string Mode, string? BackupPath);
 /// settings.json points at a stable copy of the hook (default %LOCALAPPDATA%\PanelOS\hook), never at the build folder,
 /// so a rebuild or branch switch cannot change what runs on every permission request (P2).
 /// </summary>
-public sealed class ClaudeHookInstaller(string settingsPath, string hookExecutable, string? installDirectory = null)
+public sealed class ClaudeHookInstaller(string settingsPath, string hookExecutable, string? installDirectory = null,
+    ClaudeSettingsEntry? entry = null)
 {
+    private readonly ClaudeSettingsEntry _entry = entry ?? ClaudeSettingsEntry.PermissionHook;
     public string SettingsPath { get; } = Path.GetFullPath(settingsPath);
     /// <summary>Where the hook is built or shipped; only read, never executed from settings.json.</summary>
     private readonly string _source = Path.GetFullPath(hookExecutable);
     public string InstallDirectory { get; } = Path.GetFullPath(installDirectory ??
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PanelOS", "hook"));
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PanelOS", (entry ?? ClaudeSettingsEntry.PermissionHook).FolderName));
     private string Stable => Path.Combine(InstallDirectory, Path.GetFileName(_source));
-    private string ManifestPath => SettingsPath + ".panelos-hook.json";
+    private string ManifestPath => SettingsPath + _entry.ManifestSuffix;
     private sealed record Manifest(bool Existed, string BackupPath, string InstalledHash, string Command,
         Dictionary<string, string>? Files = null, string? InstallDirectory = null);
     private static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
-    private string Command => "\"" + Stable + "\"";
+    private string Command => _entry.Command(Stable);
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
 
     // .NET apphost: the exe alone does not run; it needs its dll and the two json files next to it.
@@ -69,15 +71,8 @@ public sealed class ClaudeHookInstaller(string settingsPath, string hookExecutab
         var existed = File.Exists(SettingsPath);
         var before = existed ? File.ReadAllBytes(SettingsPath) : [];
         var root = ReadRoot(before);
-        var hooks = root["hooks"] as JsonObject;
-        if (root["hooks"] is not null && hooks is null) throw new InvalidDataException("hooks deve ser um objeto JSON.");
-        if (hooks is null) root["hooks"] = hooks = new JsonObject();
-        var requests = hooks["PermissionRequest"] as JsonArray;
-        if (hooks["PermissionRequest"] is not null && requests is null) throw new InvalidDataException("PermissionRequest deve ser uma lista.");
-        if (requests is null) hooks["PermissionRequest"] = requests = new JsonArray();
-        requests.Add(new JsonObject { ["hooks"] = new JsonArray(new JsonObject {
-            ["type"] = "command", ["command"] = Command, ["timeout"] = 130 }) });
-        var backup = SettingsPath + ".panelos-backup-" + DateTime.UtcNow.ToString("yyyyMMddHHmmss") + "-" + Guid.NewGuid().ToString("N");
+        _entry.Add(root, Command);
+        var backup = SettingsPath + _entry.BackupSuffix + DateTime.UtcNow.ToString("yyyyMMddHHmmss") + "-" + Guid.NewGuid().ToString("N");
         return new(SettingsPath, backup, root.ToJsonString(JsonOptions) + "\n", Hash(before), existed, Command, InstallDirectory, files);
     }
 
@@ -117,6 +112,7 @@ public sealed class ClaudeHookInstaller(string settingsPath, string hookExecutab
                 copied.Add(target);
                 if (Hash(File.ReadAllBytes(target)) != Hash(bytes)) throw new IOException("A cópia do hook não confere: " + name);
             }
+            _entry.CreateState(InstallDirectory);
             var files = preview.Files.ToDictionary(x => x.Name, x => x.Sha256.ToUpperInvariant());
             AtomicWrite(ManifestPath, JsonSerializer.SerializeToUtf8Bytes(new Manifest(existed, preview.BackupPath, Hash(installed), Command, files, InstallDirectory)));
             AtomicWrite(SettingsPath, installed);
@@ -125,9 +121,15 @@ public sealed class ClaudeHookInstaller(string settingsPath, string hookExecutab
         {
             // Nothing half-installed: settings.json was not touched if we got here before its write; undo copies and manifest.
             if (File.Exists(ManifestPath)) File.Delete(ManifestPath);
+            DeleteState();
             RemoveCopies(copied);
             throw;
         }
+    }
+
+    private void DeleteState()
+    {
+        try { _entry.DeleteState(InstallDirectory); } catch (IOException) { } catch (UnauthorizedAccessException) { }
     }
 
     private void RemoveCopies(IEnumerable<string> paths)
@@ -175,21 +177,11 @@ public sealed class ClaudeHookInstaller(string settingsPath, string hookExecutab
         else if (File.Exists(SettingsPath))
         {
             var root = ReadRoot(File.ReadAllBytes(SettingsPath));
-            if (root["hooks"] is JsonObject hooks && hooks["PermissionRequest"] is JsonArray requests)
-            {
-                foreach (var group in requests.OfType<JsonObject>().ToArray())
-                {
-                    if (group["hooks"] is not JsonArray handlers) continue;
-                    foreach (var handler in handlers.OfType<JsonObject>().ToArray())
-                        if (handler["type"]?.GetValue<string>() == "command" && handler["command"]?.GetValue<string>() == manifest.Command) handlers.Remove(handler);
-                    if (handlers.Count == 0) requests.Remove(group);
-                }
-                if (requests.Count == 0) hooks.Remove("PermissionRequest");
-                if (hooks.Count == 0) root.Remove("hooks");
-            }
+            _entry.Remove(root, manifest.Command);
             AtomicWrite(SettingsPath, Encoding.UTF8.GetBytes(root.ToJsonString(JsonOptions) + "\n"));
         }
         File.Delete(ManifestPath);
+        DeleteState();
         // Delete only the copies this installer wrote and that are still unchanged; anything else in the folder stays.
         RemoveCopies((manifest.Files ?? []).Where(x => FileNames.Contains(x.Key) && File.Exists(Path.Combine(InstallDirectory, x.Key)) &&
             Hash(File.ReadAllBytes(Path.Combine(InstallDirectory, x.Key))) == x.Value).Select(x => Path.Combine(InstallDirectory, x.Key)));
@@ -203,7 +195,7 @@ public sealed class ClaudeHookInstaller(string settingsPath, string hookExecutab
             (manifest.InstallDirectory is not null && manifest.InstallDirectory != InstallDirectory)) throw new InvalidDataException("Manifesto do hook inválido.");
         return manifest;
     }
-    private bool ValidBackup(string path) => Path.GetFullPath(path).StartsWith(SettingsPath + ".panelos-backup-", StringComparison.OrdinalIgnoreCase) &&
+    private bool ValidBackup(string path) => Path.GetFullPath(path).StartsWith(SettingsPath + _entry.BackupSuffix, StringComparison.OrdinalIgnoreCase) &&
         Path.GetDirectoryName(Path.GetFullPath(path)) == Path.GetDirectoryName(SettingsPath);
 
     private static JsonObject ReadRoot(byte[] bytes)

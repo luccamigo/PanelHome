@@ -126,20 +126,26 @@ public sealed class WindowSmokeTests
                 var settings = Path.Combine(root, "fictional-claude", "settings.json");
                 var model = new IntegrationsViewModel(new StubLocalAdmin(),
                     new PanelOS.Windows.Management.ClaudeHookInstaller(settings, Path.Combine(build, "PanelOS.ClaudeHook.exe"), Path.Combine(root, "stable")),
+                    new PanelOS.Windows.Management.ClaudeHookInstaller(settings, Path.Combine(build, "PanelOS.ClaudeHook.exe"), Path.Combine(root, "usage"),
+                        PanelOS.Windows.Management.ClaudeSettingsEntry.UsageStatusLine),
                     new NoClipboard(), new NoConfirmation());
                 model.RefreshAsync(CancellationToken.None).GetAwaiter().GetResult();
-                model.PreviewInstallCommand.Execute(null);
-                var view = new IntegrationsView { DataContext = model };
-                view.Measure(new Size(900, 650));
-                view.Arrange(new Rect(0, 0, 900, 650));
-                view.UpdateLayout();
-                Assert.IsTrue(model.DialogOpen);
-                Assert.IsFalse(File.Exists(settings), "Binding and layout must never confirm an installation");
-                var cancel = (Button)view.FindName("CancelHook");
-                Assert.IsTrue(cancel.ActualHeight > 0);
-                var top = cancel.TranslatePoint(new Point(), view).Y;
-                Assert.IsTrue(top >= 0 && top + cancel.ActualHeight <= view.ActualHeight,
-                    $"Cancel must fit: top={top}, height={cancel.ActualHeight}, page={view.ActualHeight}");
+                foreach (var preview in new[] { model.PreviewInstallCommand, model.PreviewUsageOnCommand })
+                {
+                    model.CancelHookCommand.Execute(null);
+                    preview.Execute(null);
+                    var view = new IntegrationsView { DataContext = model };
+                    view.Measure(new Size(900, 650));
+                    view.Arrange(new Rect(0, 0, 900, 650));
+                    view.UpdateLayout();
+                    Assert.IsTrue(model.DialogOpen);
+                    Assert.IsFalse(File.Exists(settings), "Binding and layout must never confirm an installation");
+                    var cancel = (Button)view.FindName("CancelHook");
+                    Assert.IsTrue(cancel.ActualHeight > 0);
+                    var top = cancel.TranslatePoint(new Point(), view).Y;
+                    Assert.IsTrue(top >= 0 && top + cancel.ActualHeight <= view.ActualHeight,
+                        $"Cancel must fit: top={top}, height={cancel.ActualHeight}, page={view.ActualHeight}");
+                }
             }
             finally { Directory.Delete(root, true); }
         });

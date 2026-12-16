@@ -62,6 +62,7 @@ import com.panelos.panelhome.ui.monitoring.ComputerScreen
 import com.panelos.panelhome.ui.monitoring.ComputerDetailScreen
 import com.panelos.panelhome.ui.monitoring.ProcessesScreen
 import com.panelos.panelhome.ui.theme.LocalPanelReducedMotion
+import com.panelos.panelhome.ui.usage.UsageScreen
 
 @Composable
 internal fun PanelApp(
@@ -94,6 +95,7 @@ internal fun PanelApp(
         hasAlerts = integrations.noticesAvailable && monitoring.preferences.noticesPage,
         hasMedia = loopMedia.hasPage,
         hasAudio = uiState.audioMixer.negotiated && monitoring.preferences.audioPage,
+        hasUsage = uiState.aiUsage.negotiated && monitoring.preferences.usagePage,
     )
     var requestedPage by remember { mutableStateOf<Int?>(null) }
     var computerTab by remember { mutableStateOf(ComputerTab.CHARTS) }
@@ -102,9 +104,10 @@ internal fun PanelApp(
         layout.computerPage?.let { put("computer", it); put("processes", it) }
         layout.alertsPage?.let { put("notices", it) }
         layout.audioPage?.let { put("audio", it) }
+        layout.usagePage?.let { put("usage", it) }
     }
     val pageNames = pageRoutes.mapValues { (key, _) -> when (key) {
-        "computer" -> "Computador"; "processes" -> "Processos"; "notices" -> "Avisos"; "audio" -> "Áudio"
+        "computer" -> "Computador"; "processes" -> "Processos"; "notices" -> "Avisos"; "audio" -> "Áudio"; "usage" -> "Uso"
         else -> streamDeck.pages.find { it.id == key }?.name ?: key
     } }
     val audioActions = remember(viewModel) {
@@ -186,6 +189,7 @@ internal fun PanelApp(
                             }
                             page == layout.alertsPage -> PageTitle(stringResource(R.string.nav_alerts))
                             page == layout.audioPage -> PageTitle(stringResource(R.string.nav_audio))
+                            page == layout.usagePage -> PageTitle(stringResource(R.string.nav_usage))
                             layout.isShortcutsPage(page) -> PageTitle(stringResource(R.string.streamdeck_title)) {
                                 if (streamDeck.pages.size > 1) {
                                     PageChips(
@@ -244,6 +248,9 @@ internal fun PanelApp(
                         // Composed only while it is the current page: leaving it lets go of the talk button.
                         if (visible) AudioScreen(uiState.audioMixer.mixer, uiState.panelData.volume, uiState.connectionStatus,
                             audioActions, onRetryConnection, viewModel::openSettings)
+                    } else if (page == layout.usagePage) {
+                        if (visible) UsageScreen(uiState.aiUsage.usage, uiState.connectionStatus, currentTimeMillis,
+                            onRetryConnection, viewModel::openSettings)
                     } else if (streamDeckIndex != null) {
                         if (streamDeckPage == null) {
                             StreamDeckEmptyScreen()

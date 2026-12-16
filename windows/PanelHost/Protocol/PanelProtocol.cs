@@ -27,6 +27,7 @@ public static class MessageTypes
     public const string LoopMediaState = "loop_media.state";
     public const string LoopMediaChunk = "loop_media.chunk";
     public const string AudioMixerState = "audio_mixer.state";
+    public const string AiUsageState = "ai_usage.state";
 }
 
 public static class ProtocolFeatures
@@ -47,6 +48,9 @@ public static class ProtocolFeatures
 
     /// <summary>Additive: per-app volume, microphone and default devices. Announced only to clients that ask for it.</summary>
     public const string AudioMixer = "audio_mixer";
+
+    /// <summary>Additive: quota of the AI tools on this PC. Host to client only; there is no command.</summary>
+    public const string AiUsage = "ai_usage";
     public const string ForegroundPresents = "foreground_presents_v1";
 
     /// <summary>Additive: the client accepts up to <c>ProcessListOptions.FullListLimit</c> processes; without it the host keeps the old top 15.</summary>

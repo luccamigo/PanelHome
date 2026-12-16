@@ -443,6 +443,7 @@ internal class PanelSessionCoordinator(
                 streamDeckController.onDisconnected()
                 loopMediaController.onDisconnected()
                 audioMixerController.onDisconnected()
+                _uiState.update { it.copy(aiUsage = it.aiUsage.copy(usage = null)) }
                 reconcileVideoLifecycle()
             }
 
@@ -473,6 +474,7 @@ internal class PanelSessionCoordinator(
                 }
                 loopMediaController.onConnected(event.features)
                 audioMixerController.onConnected(event.features)
+                _uiState.update { it.copy(aiUsage = AiUsageUiState(PanelProtocol.FEATURE_AI_USAGE in event.features)) }
                 videoLogger.debug(
                     "[TouchDebug] HANDSHAKE hostFeatures=${event.features.sorted()} " +
                         "touchNegotiated=${PanelProtocol.FEATURE_TOUCH in event.features}",
@@ -535,6 +537,10 @@ internal class PanelSessionCoordinator(
             is PanelConnectionEvent.AudioMixerStateReceived ->
                 audioMixerController.applyState(event.state)
 
+            is PanelConnectionEvent.AiUsageStateReceived -> _uiState.update {
+                if (PanelProtocol.FEATURE_AI_USAGE in hostFeatures) it.copy(aiUsage = it.aiUsage.copy(usage = event.state)) else it
+            }
+
             is PanelConnectionEvent.LoopMediaStateReceived ->
                 loopMediaController.applyState(event.state)
 
@@ -574,6 +580,7 @@ internal class PanelSessionCoordinator(
                 streamDeckController.onDisconnected()
                 loopMediaController.onDisconnected()
                 audioMixerController.onDisconnected()
+                _uiState.update { it.copy(aiUsage = it.aiUsage.copy(usage = null)) }
                 reconcileVideoLifecycle()
             }
         }

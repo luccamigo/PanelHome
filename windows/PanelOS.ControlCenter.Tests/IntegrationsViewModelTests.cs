@@ -146,6 +146,50 @@ public sealed class IntegrationsViewModelTests
         Assert.IsFalse(File.Exists(fixture.Settings));
     }
 
+    [TestMethod]
+    public void QuotaReadingIsTurnedOnOnlyAfterTheReviewedPreviewAndOffLeavesNothing()
+    {
+        using var fixture = new Fixture();
+        fixture.Model.PreviewUsageOnCommand.Execute(null);
+        Assert.AreEqual("Ligar", fixture.Model.DialogAction);
+        StringAssert.Contains(fixture.Model.DialogBody, fixture.StableUsage);
+        StringAssert.Contains(fixture.Model.DialogBody, "nenhum login");
+        StringAssert.Contains(fixture.Model.DialogBody, "terminal");
+        StringAssert.Contains(fixture.Model.PreviewText, "statusLine");
+        Assert.IsTrue(fixture.Model.HasPreviewFiles);
+        Assert.IsFalse(File.Exists(fixture.Settings));
+        Assert.IsFalse(Directory.Exists(fixture.StableUsage));
+        fixture.Model.CancelHookCommand.Execute(null);
+        Assert.IsFalse(File.Exists(fixture.Settings));
+
+        fixture.Model.PreviewUsageOnCommand.Execute(null);
+        var preview = fixture.Model.PreviewText;
+        fixture.Model.ConfirmHookCommand.Execute(null);
+        Assert.AreEqual(preview, File.ReadAllText(fixture.Settings));
+        Assert.AreEqual("Ligado", fixture.Model.UsageStatus);
+        Assert.AreEqual("Desligado", fixture.Model.HookStatus);
+        Assert.IsFalse(fixture.Model.PreviewUsageOnCommand.CanExecute(null));
+
+        fixture.Model.PreviewUsageOffCommand.Execute(null);
+        Assert.AreEqual("Desligar", fixture.Model.DialogAction);
+        fixture.Model.ConfirmHookCommand.Execute(null);
+        Assert.AreEqual("Desligado", fixture.Model.UsageStatus);
+        Assert.IsFalse(File.Exists(fixture.Settings));
+        Assert.IsFalse(Directory.Exists(fixture.StableUsage));
+    }
+
+    [TestMethod]
+    public void QuotaReadingNeverReplacesTheUsersOwnStatusLine()
+    {
+        using var fixture = new Fixture();
+        const string own = "{\"statusLine\":{\"type\":\"command\",\"command\":\"mine\"}}";
+        File.WriteAllText(fixture.Settings, own);
+        fixture.Model.PreviewUsageOnCommand.Execute(null);
+        Assert.IsFalse(fixture.Model.DialogOpen);
+        StringAssert.Contains(fixture.Model.Outcome, "já tem uma linha de status");
+        Assert.AreEqual(own, File.ReadAllText(fixture.Settings));
+    }
+
     private sealed class Fixture : IDisposable
     {
         private readonly string _root = Path.Combine(Path.GetTempPath(), "panelos-integrations-ui-" + Guid.NewGuid().ToString("N"));
@@ -155,6 +199,7 @@ public sealed class IntegrationsViewModelTests
         internal Confirmation Confirmation { get; } = new();
         internal IntegrationsViewModel Model { get; }
         internal string Stable => Path.Combine(_root, "stable-hook");
+        internal string StableUsage => Path.Combine(_root, "stable-usage");
         internal Fixture()
         {
             // Never the real %LOCALAPPDATA%: the stable folder is also inside the temporary root.
@@ -162,7 +207,9 @@ public sealed class IntegrationsViewModelTests
             Directory.CreateDirectory(build);
             foreach (var name in new[] { "PanelOS.ClaudeHook.exe", "PanelOS.ClaudeHook.dll", "PanelOS.ClaudeHook.deps.json", "PanelOS.ClaudeHook.runtimeconfig.json" })
                 File.WriteAllText(Path.Combine(build, name), "fake " + name);
-            Model = new(Admin, new ClaudeHookInstaller(Settings, Path.Combine(build, "PanelOS.ClaudeHook.exe"), Stable), Clipboard, Confirmation);
+            Model = new(Admin, new ClaudeHookInstaller(Settings, Path.Combine(build, "PanelOS.ClaudeHook.exe"), Stable),
+                new ClaudeHookInstaller(Settings, Path.Combine(build, "PanelOS.ClaudeHook.exe"), StableUsage, ClaudeSettingsEntry.UsageStatusLine),
+                Clipboard, Confirmation);
         }
         public void Dispose() { if (Directory.Exists(_root)) Directory.Delete(_root, true); }
     }

@@ -12,6 +12,7 @@ data class MonitoringPreferences(
     val noticesOnDesktop: Boolean = true,
     val permissionSound: Boolean = false,
     val audioPage: Boolean = true,
+    val usagePage: Boolean = true,
 )
 
 data class TelemetrySample(

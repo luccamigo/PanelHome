@@ -1,5 +1,6 @@
 package com.panelos.panelhome.data.connection
 
+import com.panelos.panelhome.domain.protocol.AiUsageStateMessage
 import com.panelos.panelhome.domain.protocol.AudioMixerStateMessage
 import com.panelos.panelhome.domain.protocol.CommandMessage
 import com.panelos.panelhome.domain.protocol.DesktopStateMessage
@@ -346,6 +347,10 @@ class TransportPanelConnection(
 
                 is AudioMixerStateMessage -> mutableEvents.emit(
                     PanelConnectionEvent.AudioMixerStateReceived(message),
+                )
+
+                is AiUsageStateMessage -> mutableEvents.emit(
+                    PanelConnectionEvent.AiUsageStateReceived(message),
                 )
 
                 is LoopMediaStateMessage -> mutableEvents.emit(

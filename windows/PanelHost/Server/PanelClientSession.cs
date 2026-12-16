@@ -25,6 +25,7 @@ internal sealed class PanelClientSession
     private const int AudioMixerCommandCapacity = 64;
     private static readonly TimeSpan HandshakeTimeout = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan TelemetryInterval = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan AiUsageInterval = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan DesktopOperationTeardownTimeout =
         TimeSpan.FromSeconds(5);
 
@@ -36,6 +37,7 @@ internal sealed class PanelClientSession
     private readonly IStreamDeckService _streamDeckService;
     private readonly LoopMediaService? _loopMediaService;
     private readonly AudioMixerService? _audioMixer;
+    private readonly AiUsageService? _aiUsage;
     private readonly VideoSessionLifetime? _videoSessionLifetime;
     private readonly PanelHostRuntimeState? _runtimeState;
     private readonly ILogger<PanelClientSession> _logger;
@@ -72,7 +74,8 @@ internal sealed class PanelClientSession
         ClaudePermissionBroker? permissions = null,
         ProcessTerminationService? termination = null,
         LoopMediaService? loopMediaService = null,
-        AudioMixerService? audioMixer = null)
+        AudioMixerService? audioMixer = null,
+        AiUsageService? aiUsage = null)
     {
         _telemetryService = telemetryService;
         _mediaService = mediaService;
@@ -92,6 +95,7 @@ internal sealed class PanelClientSession
         _termination = termination;
         _loopMediaService = loopMediaService;
         _audioMixer = audioMixer;
+        _aiUsage = aiUsage;
     }
 
     public Task HandleAsync(IPanelConnection connection, CancellationToken cancellationToken) =>
@@ -123,6 +127,8 @@ internal sealed class PanelClientSession
                 _loopMediaService is not null;
             var supportsAudioMixer = hello.SupportsFeature(ProtocolFeatures.AudioMixer) &&
                 _audioMixer is not null;
+            var supportsAiUsage = hello.SupportsFeature(ProtocolFeatures.AiUsage) &&
+                _aiUsage is not null;
             var negotiatedFeatures = new List<string>();
             var supportsForegroundPresents = hello.SupportsFeature(ProtocolFeatures.ForegroundPresents);
             if (supportsForegroundPresents) negotiatedFeatures.Add(ProtocolFeatures.ForegroundPresents);
@@ -148,6 +154,7 @@ internal sealed class PanelClientSession
             if (supportsStreamDeck) negotiatedFeatures.Add(ProtocolFeatures.StreamDeck);
             if (supportsLoopMedia) negotiatedFeatures.Add(ProtocolFeatures.LoopMedia);
             if (supportsAudioMixer) negotiatedFeatures.Add(ProtocolFeatures.AudioMixer);
+            if (supportsAiUsage) negotiatedFeatures.Add(ProtocolFeatures.AiUsage);
             managementGeneration = _runtimeState?.ControlConnected(
                 hello.ProtocolVersion,
                 negotiatedFeatures) ?? 0;
@@ -274,6 +281,7 @@ internal sealed class PanelClientSession
             Task? streamDeckSenderTask = null;
             Task? loopMediaSenderTask = null;
             Task? audioMixerSenderTask = null;
+            Task? aiUsageSenderTask = null;
             Task? audioMixerCommandTask = null;
             var audioMixerLease = supportsAudioMixer ? new object() : null;
 
@@ -389,6 +397,11 @@ internal sealed class PanelClientSession
                         sessionCancellation.Token);
                 }
 
+                if (supportsAiUsage)
+                {
+                    aiUsageSenderTask = SendAiUsageAsync(connection, sessionCancellation.Token);
+                }
+
                 if (supportsStreamDeck)
                 {
                     streamDeckSenderTask = SendStreamDeckLayoutsAsync(
@@ -410,6 +423,7 @@ internal sealed class PanelClientSession
                         loopMediaSenderTask,
                         audioMixerSenderTask,
                         audioMixerCommandTask,
+                        aiUsageSenderTask,
                     }
                         .OfType<Task>());
             }
@@ -471,7 +485,8 @@ internal sealed class PanelClientSession
                     streamDeckSenderTask,
                     loopMediaSenderTask,
                     audioMixerSenderTask,
-                    audioMixerCommandTask);
+                    audioMixerCommandTask,
+                    aiUsageSenderTask);
 
                 _logger.LogInformation(
                     "PanelHome control session disconnected; session={Session}",
@@ -577,6 +592,8 @@ internal sealed class PanelClientSession
             features.Add(ProtocolFeatures.LoopMedia);
         if (_audioMixer is not null && hello.SupportsFeature(ProtocolFeatures.AudioMixer))
             features.Add(ProtocolFeatures.AudioMixer);
+        if (_aiUsage is not null && hello.SupportsFeature(ProtocolFeatures.AiUsage))
+            features.Add(ProtocolFeatures.AiUsage);
 
         await connection.WriteAsync(
             new HelloAckMessage
@@ -1059,6 +1076,22 @@ internal sealed class PanelClientSession
     {
         await foreach (var command in commands.ReadAllAsync(cancellationToken))
             await command().WaitAsync(cancellationToken);
+    }
+
+    /// <summary>Reads only while a tablet that shows the page is connected, and sends only what changed.</summary>
+    private async Task SendAiUsageAsync(JsonLineConnection connection, CancellationToken cancellationToken)
+    {
+        string? sent = null;
+        using var timer = new PeriodicTimer(AiUsageInterval);
+        do
+        {
+            var state = await Task.Run(_aiUsage!.Read, cancellationToken);
+            var current = PanelJson.Serialize(state);
+            if (current == sent) continue;
+            await connection.WriteAsync(state, cancellationToken);
+            sent = current;
+        }
+        while (await timer.WaitForNextTickAsync(cancellationToken));
     }
 
     /// <summary>Returns the protocol error to answer with, or null when the command was well formed.</summary>

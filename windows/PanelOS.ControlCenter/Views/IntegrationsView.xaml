@@ -42,6 +42,27 @@
                     </StackPanel>
                 </HeaderedContentControl>
 
+                <HeaderedContentControl Header="Claude Code · cota no tablet" Style="{StaticResource PanelSectionCard}" Margin="0,16,0,0">
+                    <StackPanel>
+                        <controls:StatusBadge Text="{Binding UsageStatus}" Margin="0,0,0,10" />
+                        <TextBlock Text="A página Uso do tablet mostra quanto da cota do Claude já foi usado e quando ela renova. O número vem do próprio Claude Code, sem usar seu login, e só se atualiza enquanto você usa o Claude Code no terminal. A cota do Codex não precisa de nada aqui."
+                                   Style="{StaticResource PanelMutedText}" TextWrapping="Wrap" />
+                        <WrapPanel Margin="0,14,0,0">
+                            <Button Content="Ligar…" Command="{Binding PreviewUsageOnCommand}" Style="{StaticResource PanelPrimaryButton}" Margin="0,0,10,8" AutomationProperties.Name="Ligar a leitura da cota do Claude" />
+                            <Button Content="Desligar" Command="{Binding PreviewUsageOffCommand}" Style="{StaticResource PanelButton}" Margin="0,0,0,8" AutomationProperties.Name="Desligar a leitura da cota do Claude" />
+                        </WrapPanel>
+                        <TextBlock Text="{Binding UsageBackup, StringFormat=Backup guardado em {0}}" TextWrapping="Wrap" Margin="0,8,0,0">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock" BasedOn="{StaticResource PanelCaptionText}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding UsageBackup}" Value=""><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </StackPanel>
+                </HeaderedContentControl>
+
                 <HeaderedContentControl Header="Avisos de outros programas" Style="{StaticResource PanelSectionCard}" Margin="0,16,0,0">
                     <StackPanel>
                         <controls:StatusBadge Text="{Binding NoticeStatus}" Level="{Binding NoticeLevel}" Margin="0,0,0,10" />
@@ -108,7 +129,7 @@
                     <TextBlock Text="{Binding DialogTitle}" Style="{StaticResource PanelCardTitleText}" AutomationProperties.LiveSetting="Polite" />
                     <TextBlock Grid.Row="1" Text="{Binding DialogBody}" Style="{StaticResource PanelMutedText}" TextWrapping="Wrap" Margin="0,10,0,12" />
                     <TextBox Grid.Row="2" Text="{Binding PreviewFilesText, Mode=OneWay}" FontFamily="Consolas" IsReadOnly="True" TextWrapping="Wrap" Margin="0,0,0,10"
-                             Visibility="{Binding HasPreviewFiles, Converter={StaticResource BooleanToVisibility}}" AutomationProperties.Name="Arquivos do hook com SHA-256, selecionável" />
+                             Visibility="{Binding HasPreviewFiles, Converter={StaticResource BooleanToVisibility}}" AutomationProperties.Name="Arquivos copiados com SHA-256, selecionável" />
                     <TextBox Grid.Row="3" Text="{Binding PreviewText, Mode=OneWay}" FontFamily="Consolas" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" MaxHeight="300" AutomationProperties.Name="Texto exato da prévia, selecionável" />
                     <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
                         <Button x:Name="CancelHook" Content="Cancelar" Command="{Binding CancelHookCommand}" Style="{StaticResource PanelButton}" IsCancel="True" />

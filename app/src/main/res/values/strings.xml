@@ -21,6 +21,38 @@
     <string name="nav_computer">Computador</string>
     <string name="nav_alerts">Avisos</string>
     <string name="nav_audio">Áudio</string>
+    <string name="nav_usage">Uso</string>
+    <string name="usage_codex">Codex</string>
+    <string name="usage_claude">Claude Code</string>
+    <string name="usage_percent">%1$d%% usado</string>
+    <plurals name="usage_window_days">
+        <item quantity="one">Janela de %1$d dia</item>
+        <item quantity="other">Janela de %1$d dias</item>
+    </plurals>
+    <plurals name="usage_window_hours">
+        <item quantity="one">Janela de %1$d hora</item>
+        <item quantity="other">Janela de %1$d horas</item>
+    </plurals>
+    <string name="usage_window_minutes">Janela de %1$d min</string>
+    <string name="usage_resets">Renova %1$s</string>
+    <string name="usage_renewed">Janela renovada</string>
+    <string name="usage_renewed_hint">O uso novo aparece na próxima resposta.</string>
+    <string name="usage_read_at">Lido %1$s</string>
+    <string name="usage_today">hoje às %1$s</string>
+    <string name="usage_tomorrow">amanhã às %1$s</string>
+    <string name="usage_yesterday">ontem às %1$s</string>
+    <string name="usage_on_day">%1$s às %2$s</string>
+    <string name="usage_no_sessions">Nenhuma sessão ativa</string>
+    <plurals name="usage_sessions">
+        <item quantity="one">%1$d sessão ativa</item>
+        <item quantity="other">%1$d sessões ativas</item>
+    </plurals>
+    <string name="usage_codex_off">O Codex não foi encontrado neste PC.</string>
+    <string name="usage_claude_off">Leitura desligada. Ligue no Control Center do PC, em Integrações.</string>
+    <string name="usage_codex_waiting">Ainda sem leitura. Aparece depois da próxima resposta do Codex.</string>
+    <string name="usage_claude_waiting">Ainda sem leitura. Aparece depois da próxima resposta do Claude Code no terminal.</string>
+    <string name="usage_loading">Lendo o uso no PC…</string>
+    <string name="usage_disconnected">Aparece quando o PC conectar.</string>
     <string name="audio_master">Volume geral</string>
     <string name="audio_apps">Programas</string>
     <string name="audio_app_playing">tocando</string>

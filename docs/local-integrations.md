@@ -43,6 +43,8 @@ Corpo ≤8KB; campos e demais limites em `phase1-protocol.md`. Avisos/valores s�
 
 ## Claude Code
 
+Esta seção trata dos pedidos de permissão. A cota no tablet usa o mesmo instalador e está em [uso do Codex e do Claude Code](ai-usage.md).
+
 O instalador mostra o conteúdo exato antes de gravar e o caminho do backup. Não muda hooks de outros programas.
 Remover restaura o backup se o arquivo estiver igual; caso contrário, tira só a entrada PanelOS. Mantém backups.
 Não há senha/chave: hook fala por pipe CurrentUserOnly, e o host confere SID. Não passa pela porta HTTP.

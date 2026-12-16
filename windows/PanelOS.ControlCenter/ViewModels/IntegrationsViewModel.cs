@@ -9,24 +9,26 @@ namespace PanelOS.ControlCenter.ViewModels;
 public sealed class IntegrationsViewModel : ObservableObject
 {
     private readonly ILocalIntegrationAdmin _admin;
-    private readonly ClaudeHookInstaller _installer;
+    private readonly ClaudeHookInstaller _installer, _usage;
     private readonly IClipboardService _clipboard;
     private readonly IConfirmationService _confirmation;
-    private bool _available, _enabled, _busy, _reviewed, _processEnabled, _hookInstalled, _dialogOpen;
+    private bool _available, _enabled, _busy, _reviewed, _processEnabled, _hookInstalled, _usageOn, _dialogOpen;
     private string _state = "PanelHost parado", _detail = "O PanelHost não está rodando, então nada recebe os avisos.";
-    private string _port = "8777", _keyLabel = "Não criada", _lastRequest = "—", _rejected = "0", _outcome = "", _hookStatus = "Consultando…";
+    private string _port = "8777", _keyLabel = "Não criada", _lastRequest = "—", _rejected = "0", _outcome = "", _hookStatus = "Consultando…", _usageStatus = "Consultando…", _usageBackup = "";
     private string? _oneTimeKey;
     private string _dialogTitle = "", _previewText = "", _previewFiles = "", _dialogBody = "", _backup = "";
     private int _permissionTimeout = 60;
     private ClaudeHookInstallPreview? _installPreview;
     private ClaudeHookRemovalPreview? _removalPreview;
+    /// <summary>The open dialog is about the quota reading, not the permission hook.</summary>
+    private bool _usageDialog;
     private string _exampleKind = "curl";
     private long _keyGeneration;
 
-    public IntegrationsViewModel(ILocalIntegrationAdmin admin, ClaudeHookInstaller installer,
+    public IntegrationsViewModel(ILocalIntegrationAdmin admin, ClaudeHookInstaller installer, ClaudeHookInstaller usage,
         IClipboardService clipboard, IConfirmationService confirmation)
     {
-        _admin = admin; _installer = installer; _clipboard = clipboard; _confirmation = confirmation;
+        _admin = admin; _installer = installer; _usage = usage; _clipboard = clipboard; _confirmation = confirmation;
         RefreshCommand = new AsyncRelayCommand(RefreshAsync, () => !IsBusy);
         ToggleNoticesCommand = Command(ToggleNoticesAsync);
         RotateKeyCommand = Command(RotateKeyAsync);
@@ -37,6 +39,8 @@ public sealed class IntegrationsViewModel : ObservableObject
         ToggleProcessesCommand = Command(ToggleProcessesAsync, () => ProcessReviewed);
         PreviewInstallCommand = new RelayCommand(PreviewInstall, () => !DialogOpen && !_hookInstalled);
         PreviewRemovalCommand = new RelayCommand(PreviewRemoval, () => !DialogOpen && _hookInstalled);
+        PreviewUsageOnCommand = new RelayCommand(PreviewUsageOn, () => !DialogOpen && !_usageOn);
+        PreviewUsageOffCommand = new RelayCommand(PreviewUsageOff, () => !DialogOpen && _usageOn);
         ConfirmHookCommand = new RelayCommand(ConfirmHook, () => DialogOpen);
         CancelHookCommand = new RelayCommand(CancelHook);
         ViewHookCommand = new RelayCommand(ViewHook, () => _hookInstalled);
@@ -55,6 +59,8 @@ public sealed class IntegrationsViewModel : ObservableObject
     public AsyncRelayCommand ToggleProcessesCommand { get; }
     public RelayCommand PreviewInstallCommand { get; }
     public RelayCommand PreviewRemovalCommand { get; }
+    public RelayCommand PreviewUsageOnCommand { get; }
+    public RelayCommand PreviewUsageOffCommand { get; }
     public RelayCommand ConfirmHookCommand { get; }
     public RelayCommand CancelHookCommand { get; }
     public RelayCommand ViewHookCommand { get; }
@@ -82,6 +88,8 @@ public sealed class IntegrationsViewModel : ObservableObject
     public string RejectedToday { get => _rejected; private set => SetProperty(ref _rejected, value); }
     public string Outcome { get => _outcome; private set => SetProperty(ref _outcome, value); }
     public string HookStatus { get => _hookStatus; private set => SetProperty(ref _hookStatus, value); }
+    public string UsageStatus { get => _usageStatus; private set => SetProperty(ref _usageStatus, value); }
+    public string UsageBackup { get => _usageBackup; private set => SetProperty(ref _usageBackup, value); }
     public string Backup { get => _backup; private set => SetProperty(ref _backup, value); }
     public string? OneTimeKey { get => _oneTimeKey; private set { if (SetProperty(ref _oneTimeKey, value)) { OnPropertyChanged(nameof(HasOneTimeKey)); CopyKeyCommand.RaiseCanExecuteChanged(); } } }
     public bool HasOneTimeKey => OneTimeKey is not null;
@@ -94,7 +102,14 @@ public sealed class IntegrationsViewModel : ObservableObject
     /// <summary>One line per file: name, SHA-256, size. Empty outside the install preview.</summary>
     public string PreviewFilesText { get => _previewFiles; private set { if (SetProperty(ref _previewFiles, value)) OnPropertyChanged(nameof(HasPreviewFiles)); } }
     public bool HasPreviewFiles => _previewFiles.Length > 0;
-    public string DialogAction => _installPreview is not null ? "Instalar" : _removalPreview is not null ? "Remover" : "Fechar";
+    public string DialogAction => (_installPreview, _removalPreview, _usageDialog) switch
+    {
+        (not null, _, false) => "Instalar",
+        (not null, _, true) => "Ligar",
+        (_, not null, false) => "Remover",
+        (_, not null, true) => "Desligar",
+        _ => "Fechar",
+    };
     public IReadOnlyList<int> TimeoutOptions { get; } = [30, 60, 90, 120];
     public int PermissionTimeout { get => _permissionTimeout; set { if (TimeoutOptions.Contains(value)) SetProperty(ref _permissionTimeout, value); } }
     public IReadOnlyList<string> ExampleKinds { get; } = ["curl", "PowerShell", "Zelador"];
@@ -221,26 +236,35 @@ public sealed class IntegrationsViewModel : ObservableObject
         try
         {
             var status = _installer.Status(); _hookInstalled = status.Installed;
-            HookStatus = !status.Installed ? "Desligado" : HookStatusText(status);
+            HookStatus = StatusText(status, "Instalado", "arquivo do hook");
             Backup = status.BackupPath ?? "";
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
         { HookStatus = "Não consegui ler o estado do hook."; }
+        try
+        {
+            var status = _usage.Status(); _usageOn = status.Installed;
+            UsageStatus = StatusText(status, "Ligado", "arquivo do leitor");
+            UsageBackup = status.BackupPath ?? "";
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        { UsageStatus = "Não consegui ler o estado da leitura."; }
     }
-    private static string HookStatusText(ClaudeHookStatus status)
+    private static string StatusText(ClaudeHookStatus status, string on, string file)
     {
+        if (!status.Installed) return "Desligado";
         var notes = new List<string>();
         if (status.Changed) notes.Add("arquivo de configurações alterado depois");
-        if (status.HookFilesChanged) notes.Add("arquivo do hook alterado ou ausente");
-        if (status.Outdated) notes.Add("desatualizado: remova e instale de novo para usar a versão atual");
-        return notes.Count == 0 ? "Instalado" : "Instalado · " + string.Join(" · ", notes);
+        if (status.HookFilesChanged) notes.Add(file + " alterado ou ausente");
+        if (status.Outdated) notes.Add(on == "Ligado" ? "desatualizado: desligue e ligue de novo para usar a versão atual" : "desatualizado: remova e instale de novo para usar a versão atual");
+        return notes.Count == 0 ? on : on + " · " + string.Join(" · ", notes);
     }
     private static string Describe(ClaudeHookFilePreview file) => $"{file.Name}  {file.Sha256}  {file.Length} bytes";
     private void PreviewInstall()
     {
         try
         {
-            _installPreview = _installer.Preview(); _removalPreview = null;
+            _installPreview = _installer.Preview(); _removalPreview = null; _usageDialog = false;
             DialogTitle = "Instalar o hook do PanelOS?";
             var folder = string.IsNullOrEmpty(_installPreview.InstallDirectory) ? _installer.InstallDirectory : _installPreview.InstallDirectory;
             DialogBody = $"Vou copiar os arquivos listados para {folder} e acrescentar uma entrada em {_installPreview.SettingsPath} que aponta para essa cópia, nunca para a pasta do build. Abaixo estão os arquivos com o SHA-256 e o texto exato que será gravado. Backup em {_installPreview.BackupPath}. O hook só fala com o PanelHost deste usuário por pipe local; sem chave ou HTTP. A cada pedido, o nome da ferramenta e da pasta do projeto, além do resumo do comando ou do caminho do arquivo, aparecem na tela do tablet. Evite usar com comandos que contenham senhas ou tokens.";
@@ -256,7 +280,7 @@ public sealed class IntegrationsViewModel : ObservableObject
     {
         try
         {
-            _removalPreview = _installer.PreviewRemoval(); _installPreview = null; PreviewText = ""; PreviewFilesText = "";
+            _removalPreview = _installer.PreviewRemoval(); _installPreview = null; _usageDialog = false; PreviewText = ""; PreviewFilesText = "";
             DialogTitle = _removalPreview.Mode == "restore_backup" ? "Remover o hook?" : "Remover só a entrada do PanelOS?";
             DialogBody = (_removalPreview.Mode == "restore_backup" ? "O arquivo volta exatamente ao backup anterior à instalação." :
                 "O arquivo mudou ou o backup não existe mais. Vou retirar só o hook do PanelOS e manter o resto.") +
@@ -266,11 +290,42 @@ public sealed class IntegrationsViewModel : ObservableObject
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
         { Outcome = "Não consegui preparar a remoção. Nada foi alterado."; }
     }
+    private void PreviewUsageOn()
+    {
+        try
+        {
+            _installPreview = _usage.Preview(); _removalPreview = null; _usageDialog = true;
+            DialogTitle = "Ligar a leitura da cota do Claude?";
+            DialogBody = $"Vou copiar os arquivos listados para {_usage.InstallDirectory} e acrescentar a entrada statusLine em {_installPreview.SettingsPath}. Com ela, o próprio Claude Code entrega a cota ao PanelOS a cada resposta; nenhum login ou senha é usado, e o PanelOS guarda só as porcentagens, a hora da renovação e a hora da leitura. Vai aparecer uma linha com a cota no terminal do Claude Code, e o número só se atualiza enquanto você o usa no terminal. Backup em {_installPreview.BackupPath}. Abaixo estão os arquivos com o SHA-256 e o texto exato que será gravado.";
+            PreviewFilesText = string.Join("\n", (_installPreview.Files ?? []).Select(Describe));
+            PreviewText = _installPreview.Text; OpenDialog();
+        }
+        catch (ClaudeStatusLineInUseException)
+        { Outcome = "O Claude Code já tem uma linha de status sua, e ele só aceita uma. Não mexi nela. Para ver a cota no tablet, retire essa linha e tente de novo."; }
+        catch (FileNotFoundException)
+        { Outcome = "Faltam arquivos do leitor ao lado do Control Center. Nada foi gravado."; }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or System.Text.Json.JsonException)
+        { Outcome = "Não consegui preparar a leitura da cota. Confira se as configurações são um JSON válido. Nada foi gravado."; }
+    }
+    private void PreviewUsageOff()
+    {
+        try
+        {
+            _removalPreview = _usage.PreviewRemoval(); _installPreview = null; _usageDialog = true; PreviewText = ""; PreviewFilesText = "";
+            DialogTitle = "Desligar a leitura da cota do Claude?";
+            DialogBody = (_removalPreview.Mode == "restore_backup" ? "O arquivo volta exatamente ao backup anterior." :
+                "O arquivo mudou ou o backup não existe mais. Vou retirar só a linha de status do PanelOS e manter o resto.") +
+                $" A última leitura e as cópias em {_usage.InstallDirectory} também são apagadas.";
+            OpenDialog();
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        { Outcome = "Não consegui preparar o desligamento. Nada foi alterado."; }
+    }
     private void ViewHook()
     {
         try
         {
-            _installPreview = null; _removalPreview = null; PreviewFilesText = "";
+            _installPreview = null; _removalPreview = null; _usageDialog = false; PreviewFilesText = "";
             DialogTitle = "Configurações do hook"; DialogBody = _installer.SettingsPath;
             PreviewText = File.ReadAllText(_installer.SettingsPath); OpenDialog();
         }
@@ -281,19 +336,22 @@ public sealed class IntegrationsViewModel : ObservableObject
     {
         try
         {
-            if (_installPreview is { } install) { _installer.Install(install); Outcome = "Hook instalado. O backup foi guardado."; }
+            if (_usageDialog && _installPreview is { } on) { _usage.Install(on); Outcome = "Leitura ligada. A cota aparece no tablet depois da próxima resposta do Claude Code no terminal."; }
+            else if (_usageDialog && _removalPreview is { } off) { _usage.Remove(off); Outcome = "Leitura desligada. O tablet deixa de mostrar a cota do Claude."; }
+            else if (_installPreview is { } install) { _installer.Install(install); Outcome = "Hook instalado. O backup foi guardado."; }
             else if (_removalPreview is { } removal) { _installer.Remove(removal); Outcome = "Hook removido. O Claude Code volta a perguntar só no terminal."; }
             CancelHook(); ReadHookStatus(); RaiseCommands();
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or System.Text.Json.JsonException)
         { Outcome = "O arquivo mudou ou não pôde ser gravado. Feche e confira uma nova prévia."; }
     }
-    private void CancelHook() { DialogOpen = false; _installPreview = null; _removalPreview = null; PreviewText = ""; PreviewFilesText = ""; DialogBody = ""; }
+    private void CancelHook() { DialogOpen = false; _usageDialog = false; _installPreview = null; _removalPreview = null; PreviewText = ""; PreviewFilesText = ""; DialogBody = ""; }
     private void RaiseCommands()
     {
         foreach (var command in new[] { ToggleNoticesCommand, RotateKeyCommand, ApplyPortCommand, TestNoticeCommand,
             TestPermissionCommand, ApplyTimeoutCommand, ToggleProcessesCommand }) command.RaiseCanExecuteChanged();
         PreviewInstallCommand.RaiseCanExecuteChanged(); PreviewRemovalCommand.RaiseCanExecuteChanged();
+        PreviewUsageOnCommand.RaiseCanExecuteChanged(); PreviewUsageOffCommand.RaiseCanExecuteChanged();
         ConfirmHookCommand.RaiseCanExecuteChanged(); ViewHookCommand.RaiseCanExecuteChanged();
     }
 }

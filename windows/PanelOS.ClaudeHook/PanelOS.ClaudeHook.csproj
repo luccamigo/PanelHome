@@ -15,6 +15,7 @@
   <ItemGroup>
     <!-- The same sources the Control Center and host use, compiled into the hook instead of referenced. -->
     <Compile Include="..\PanelOS.Windows\Management\ClaudeHookProtocol.cs" Link="Shared\ClaudeHookProtocol.cs" />
+    <Compile Include="..\PanelOS.Windows\Management\ClaudeUsageFile.cs" Link="Shared\ClaudeUsageFile.cs" />
     <Compile Include="..\PanelOS.Windows\Management\PanelHostManagementProtocol.cs" Link="Shared\PanelHostManagementProtocol.cs" />
     <Compile Include="..\PanelOS.Windows\Protocol\BoundedUtf8LineReader.cs" Link="Shared\BoundedUtf8LineReader.cs" />
   </ItemGroup>

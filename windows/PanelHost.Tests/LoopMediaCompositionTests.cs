@@ -23,6 +23,8 @@ public sealed class LoopMediaCompositionTests
         Assert.AreSame(service, Field<LoopMediaService?>(session, "_loopMediaService"));
         Assert.AreSame(host.Services.GetRequiredService<AudioMixerService>(),
             Field<AudioMixerService?>(session, "_audioMixer"));
+        Assert.AreSame(host.Services.GetRequiredService<AiUsageService>(),
+            Field<AiUsageService?>(session, "_aiUsage"));
     }
 
     [TestMethod]
