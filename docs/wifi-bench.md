@@ -228,13 +228,13 @@ depois, cabo desconectado, sem tablet, ADB nem Keystore. Revisão de segurança 
 
 Atalho, sem digitar os comandos um a um: `scripts\wifi-bench-preflight.ps1 -BindIp <ip> -InterfaceAlias <alias> -Port <porta>`
 faz só leitura (nada é criado, mudado ou parado) e junta o hash do exe, `--wifi-bench-check`, o
-perfil da interface, as regras já existentes do executável e as regras amplas para a porta, e termina
+perfil da interface, o firewall ligado e bloqueando por padrão, as regras já existentes do executável e as regras amplas para a porta, e termina
 com `PREFLIGHT PASS` ou `PREFLIGHT FAIL`. Ele **não** cria a regra e não foi executado de ponta a
 ponta (só o caminho de erro com executável inexistente e a análise de sintaxe); a primeira execução
 real é a do ensaio. Na primeira execução real no PC do host (Ethernet `192.168.15.4`, sub-rede `192.168.15.0/24`), a
 checagem 4 acusou 18 regras que **não** abrem a porta: 17 `*-In-Allow-ServerCapability` de apps da Store (têm
 `Owner`) e uma `Radmin VPN icmpv4` (protocolo 1, só ICMP). O filtro agora as ignora, e `-SelfTest` (lógica pura, sem
-ler o firewall) prova nove exemplos, incluindo esses dois e três regras largas que **devem** continuar acusando:
+ler o firewall) prova dezoito exemplos, incluindo esses dois, faixas de portas (`40000-41000`) e regras largas que **devem** continuar acusando:
 `powershell -File scripts\wifi-bench-preflight.ps1 -SelfTest`. Os comandos manuais abaixo são os mesmos, para quem preferir conferir um a um.
 
 ```powershell

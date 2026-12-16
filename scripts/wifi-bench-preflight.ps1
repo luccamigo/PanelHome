@@ -11,11 +11,12 @@
     1. SHA-256 of the executable (note it; compare after the window).
     2. The interface that owns -BindIp is physical, Up and ALREADY Private (PanelHost --wifi-bench-check, plus
        Get-NetConnectionProfile for the alias). The bench never changes a profile.
-    3. No firewall rule already exists for the executable.
+    3. Windows Firewall is on and blocks by default in the Private profile, and no rule already exists for the
+       executable. Checks 3 and 4 read the ActiveStore: the rules in force, including the ones from group policy.
     4. No enabled inbound Allow rule without a program filter already opens -Port. Rules owned by an AppContainer
        (Owner set: Store apps, "ServerCapability" rules) and rules whose protocol is neither TCP nor Any (for
        example an ICMP rule) cannot open a TCP port for a classic exe and are ignored, and so are rules limited to
-       other literal local addresses (for example Tailscale-In); see Test-BroadInboundRule.
+       other literal local addresses (for example Tailscale-In); see Test-BroadInboundRule. Port ranges count.
     5. INFO: PanelHost processes that must be stopped (with approval) for the window.
 
   Exit code 0 only when every check passes.
@@ -42,6 +43,17 @@ function Report([string]$level, [string]$text) {
     if ($level -eq 'FAIL') { $script:failed++ }
 }
 
+# True when one LocalPort value ("Any", "40002" or a range such as "40000-41000") covers $Port. Keywords such as
+# RPC or IPHTTPSIn are ports Windows hands to its own services, never the bench port.
+function Test-PortCovered([string]$Value, [int]$Port) {
+    if ($Value -eq 'Any') { return $true }
+    if ($Value -match '^\s*(\d+)\s*(?:-\s*(\d+)\s*)?$') {
+        $last = if ($Matches[2]) { $Matches[2] } else { $Matches[1] }
+        return $Port -ge [int]$Matches[1] -and $Port -le [int]$last
+    }
+    return $false
+}
+
 # True when this inbound Allow rule would already open TCP $Port for any program. $Rule needs Name, Owner,
 # Program, Protocol and LocalPort. An Owner means an AppContainer / per-package rule (Store apps), which
 # does not apply to a classic exe; Protocol must be TCP (or its number 6) or Any, so an ICMP/UDP rule is not
@@ -54,10 +66,11 @@ function Test-BroadInboundRule($Rule, [int]$Port, [string]$Address) {
     if ($other.Count -gt 0 -and $other.Count -eq @($Rule.LocalAddress).Count) { return $false }
     if ($Rule.Program -ne 'Any') { return $false }
     if (@('TCP', '6', 'Any') -notcontains "$($Rule.Protocol)") { return $false }
-    return (@($Rule.LocalPort) -contains 'Any') -or (@($Rule.LocalPort) -contains "$Port")
+    return @($Rule.LocalPort | Where-Object { Test-PortCovered "$_" $Port }).Count -gt 0
 }
 
 if ($SelfTest) {
+    $Port = 40002   # the examples below are written for this port
     $cases = @(
         @{ Name = 'Store ServerCapability, SYSTEM owner';   Rule = @{ Owner = 'S-1-5-18'; Program = 'Any'; Protocol = 'TCP'; LocalPort = 'Any' }; Expect = $false },
         @{ Name = 'Store ServerCapability, user SID owner'; Rule = @{ Owner = 'S-1-5-21-1-2-3-1001'; Program = 'Any'; Protocol = 'Any'; LocalPort = 'Any' }; Expect = $false },
@@ -71,7 +84,12 @@ if ($SelfTest) {
         @{ Name = 'Tailscale-In, its own address only';     Rule = @{ LocalAddress = '100.64.0.10'; Program = 'Any'; Protocol = 'Any'; LocalPort = 'Any' }; Expect = $false },
         @{ Name = 'Literal rule on the bench address';      Rule = @{ LocalAddress = @('100.64.0.10', '192.168.1.10'); Program = 'Any'; Protocol = 'Any'; LocalPort = 'Any' }; Expect = $true },
         @{ Name = 'Subnet rule is never ignored';           Rule = @{ LocalAddress = '10.0.0.0/255.0.0.0'; Program = 'Any'; Protocol = 'Any'; LocalPort = 'Any' }; Expect = $true },
-        @{ Name = 'Any local address';                      Rule = @{ LocalAddress = 'Any'; Program = 'Any'; Protocol = 'Any'; LocalPort = 'Any' }; Expect = $true }
+        @{ Name = 'Any local address';                      Rule = @{ LocalAddress = 'Any'; Program = 'Any'; Protocol = 'Any'; LocalPort = 'Any' }; Expect = $true },
+        @{ Name = 'Range that contains the port';           Rule = @{ Program = 'Any'; Protocol = 'TCP'; LocalPort = '40000-41000' }; Expect = $true },
+        @{ Name = 'Range that ends on the port';            Rule = @{ Program = 'Any'; Protocol = 'TCP'; LocalPort = @('80', "39000-$Port") }; Expect = $true },
+        @{ Name = 'Range that starts on the port';          Rule = @{ Program = 'Any'; Protocol = 'TCP'; LocalPort = "$Port-$($Port + 1)" }; Expect = $true },
+        @{ Name = 'Range next to the port';                 Rule = @{ Program = 'Any'; Protocol = 'TCP'; LocalPort = @("1-$($Port - 1)", "$($Port + 1)-65535") }; Expect = $false },
+        @{ Name = 'Windows service port keywords';          Rule = @{ Program = 'Any'; Protocol = 'TCP'; LocalPort = @('RPC', 'RPCEPMap', 'IPHTTPSIn') }; Expect = $false }
     )
     foreach ($case in $cases) {
         $got = [bool](Test-BroadInboundRule ([pscustomobject]$case.Rule) $Port '192.168.1.10')
@@ -109,9 +127,21 @@ try {
     }
 } catch { Report 'FAIL' ("Cannot read the profile of '{0}': {1}" -f $InterfaceAlias, $_.Exception.Message) }
 
-# 3) Existing rules for this executable (any profile, enabled or not).
+# 3) Firewall state in force, then existing rules for this executable (any profile, enabled or not).
 try {
-    $own = @(Get-NetFirewallApplicationFilter -Program $Executable -ErrorAction SilentlyContinue | Get-NetFirewallRule -ErrorAction SilentlyContinue)
+    $private = Get-NetFirewallProfile -PolicyStore ActiveStore -Name Private
+    if ("$($private.Enabled)" -eq 'True' -and "$($private.DefaultInboundAction)" -eq 'Block') {
+        Report 'PASS' 'Windows Firewall is on and blocks inbound traffic by default in the Private profile.'
+    } else {
+        Report 'FAIL' ("Private firewall profile: Enabled={0}, DefaultInboundAction={1}. The bench port would be open to more than the bench rule allows." -f $private.Enabled, $private.DefaultInboundAction)
+    }
+} catch { Report 'FAIL' "Cannot read the firewall profile: $($_.Exception.Message)" }
+try {
+    # Every program filter is listed and compared here, because asking for one program reports "none found" as an
+    # error, which cannot be told apart from a query that failed.
+    $filters = @(Get-NetFirewallApplicationFilter -PolicyStore ActiveStore)
+    if ($filters.Count -eq 0) { throw 'Windows returned no firewall rule at all.' }
+    $own = @($filters | Where-Object { [Environment]::ExpandEnvironmentVariables("$($_.Program)") -eq $Executable } | Get-NetFirewallRule)
     if ($own.Count -eq 0) { Report 'PASS' 'No firewall rule exists for this executable.' }
     else {
         Report 'FAIL' ("{0} firewall rule(s) already exist for this executable: {1}. Stop and decide before the window." -f $own.Count, (($own | ForEach-Object { $_.Name }) -join ', '))
@@ -120,7 +150,8 @@ try {
 
 # 4) Broad inbound Allow rules (no program filter) that would already open the port.
 try {
-    $broad = @(Get-NetFirewallRule -Direction Inbound -Action Allow -Enabled True | ForEach-Object {
+    $inbound = @(Get-NetFirewallRule -PolicyStore ActiveStore -Direction Inbound -Action Allow -Enabled True)
+    $broad = @($inbound | ForEach-Object {
         $app = $_ | Get-NetFirewallApplicationFilter; $portFilter = $_ | Get-NetFirewallPortFilter
         $addressFilter = $_ | Get-NetFirewallAddressFilter
         [pscustomobject]@{ Name = $_.Name; Owner = $_.Owner; Program = $app.Program; Protocol = $portFilter.Protocol; LocalPort = $portFilter.LocalPort; LocalAddress = $addressFilter.LocalAddress }
