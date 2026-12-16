@@ -10,6 +10,8 @@ internal enum WifiBenchEvent
     TlsNoCertificate, TlsInvalidCertificate, TlsRevoked, TlsNotAuthorized, TlsOther,
     ProtocolRefused, ControlRate, CommandRefused, HeartbeatTimeout, SessionRevoked,
     PairingApproved, PairingDenied, PairingFailed,
+    // Subsets of the first two above, so a window's log proves which path was exercised.
+    PairingApprovedByCode, PairingDeniedByOperator,
 }
 
 // Aggregate refusal counters for the bench window. By construction they hold only counts: no address, key id,

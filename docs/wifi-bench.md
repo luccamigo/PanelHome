@@ -141,7 +141,7 @@ o que o teste `Documented_bench_sequence_ends_with_the_documented_counters` exig
 
 ```text
 [WiFi bench] Listener and sessions closed.
-[WiFi bench] counters: authenticated=3 completed=3 origin_refused=0 admission_refused=4 tls_no_certificate=1 tls_invalid_certificate=1 tls_revoked=1 tls_not_authorized=0 tls_other=7 protocol_refused=0 control_rate=0 command_refused=2 heartbeat_timeout=0 session_revoked=0 pairing_approved=0 pairing_denied=0 pairing_failed=0
+[WiFi bench] counters: authenticated=3 completed=3 origin_refused=0 admission_refused=4 tls_no_certificate=1 tls_invalid_certificate=1 tls_revoked=1 tls_not_authorized=0 tls_other=7 protocol_refused=0 control_rate=0 command_refused=2 heartbeat_timeout=0 session_revoked=0 pairing_approved=0 pairing_denied=0 pairing_failed=0 pairing_approved_by_code=0 pairing_denied_by_operator=0
 ```
 
 | Contador | Significa |
@@ -154,6 +154,7 @@ o que o teste `Documented_bench_sequence_ends_with_the_documented_counters` exig
 | `tls_other` | TLS 1.2, ALPN errado, handshake abandonado ou estourado (5 s), reset |
 | `protocol_refused` | falha de PLMX, hello inválido, capacidade ausente, heartbeat com campos extras |
 | `pairing_approved` / `pairing_denied` / `pairing_failed` | convites de pareamento aprovados / recusados ou expirados após o pedido / falhas de prova, formato ou emissão |
+| `pairing_approved_by_code` / `pairing_denied_by_operator` | dos aprovados, os pareados pelo código digitado / dos recusados, os que alguém recusou no Control Center (sem contar expirados, cancelados e desistências) |
 | `control_rate` / `command_refused` | limite de Control excedido / Desktop, Stream Deck, toque ou mídia pedidos |
 | `heartbeat_timeout` / `session_revoked` | 15 s sem progresso válido / revogação com a sessão aberta |
 

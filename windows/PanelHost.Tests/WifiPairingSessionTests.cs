@@ -152,6 +152,7 @@ public sealed class WifiPairingSessionTests
         Assert.AreEqual(Fingerprint(key), peer.KeyId);
         Assert.IsTrue(rig.Registry.IsAllowed(leaf), "The certificate can open the session listener within its 60 s.");
         Assert.AreEqual(1, rig.Counters.Get(WifiBenchEvent.PairingApproved));
+        Assert.AreEqual(0, rig.Counters.Get(WifiBenchEvent.PairingApprovedByCode), "A QR pairing is not evidence of the typed code.");
         Assert.IsTrue(await rig.PortIsClosedAsync(), "The pairing listener closes as soon as the credential is delivered.");
     }
 
@@ -170,6 +171,7 @@ public sealed class WifiPairingSessionTests
         Assert.AreEqual(WifiPairingOutcome.Denied, rig.Session.Outcome);
         Assert.AreEqual(0, rig.Fixture.Store.Load().Peers.Length);
         Assert.AreEqual(1, rig.Counters.Get(WifiBenchEvent.PairingDenied));
+        Assert.AreEqual(1, rig.Counters.Get(WifiBenchEvent.PairingDeniedByOperator));
         Assert.IsTrue(await rig.PortIsClosedAsync());
     }
 
@@ -187,6 +189,7 @@ public sealed class WifiPairingSessionTests
         await ExpectFailureAsync(pairing, "The request must be refused after 60 s without approval.");
         await rig.Run.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.AreEqual(WifiPairingOutcome.Expired, rig.Session.Outcome);
+        Assert.AreEqual(0, rig.Counters.Get(WifiBenchEvent.PairingDeniedByOperator), "Silence is not a refusal.");
         Assert.IsFalse(rig.Session.Approve(pending.Fingerprint), "A late approval is ignored.");
         Assert.AreEqual(0, rig.Fixture.Store.Load().Peers.Length);
     }
@@ -203,6 +206,7 @@ public sealed class WifiPairingSessionTests
         await ExpectFailureAsync(pairing, "A cancelled client gets no certificate.");
         await rig.Run.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.AreEqual(WifiPairingOutcome.Abandoned, rig.Session.Outcome, "Not 'denied': the operator never refused anything.");
+        Assert.AreEqual(0, rig.Counters.Get(WifiBenchEvent.PairingDeniedByOperator));
         Assert.IsNull(rig.Session.Pending, "The request must disappear instead of waiting for a pointless approval.");
         Assert.IsFalse(rig.Session.Approve(pending.Fingerprint), "A late approval of an abandoned request does nothing.");
         Assert.AreEqual(0, rig.Fixture.Store.Load().Peers.Length, "Nothing was issued for a client that left.");
@@ -389,6 +393,8 @@ public sealed class WifiPairingSessionTests
         Assert.IsTrue(rig.Session.Approve(pending.Fingerprint));
         using var leaf = await pairing;
         Assert.IsTrue(rig.Registry.IsAllowed(leaf));
+        await rig.Run.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.AreEqual(1, rig.Counters.Get(WifiBenchEvent.PairingApprovedByCode));
     }
 
     [TestMethod]

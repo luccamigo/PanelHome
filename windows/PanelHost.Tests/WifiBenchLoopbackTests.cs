@@ -245,7 +245,7 @@ public sealed class WifiBenchLoopbackTests
         const string expected = "[WiFi bench] counters: authenticated=3 completed=3 origin_refused=0 admission_refused=4 " +
             "tls_no_certificate=1 tls_invalid_certificate=1 tls_revoked=1 tls_not_authorized=0 tls_other=7 " +
             "protocol_refused=0 control_rate=0 command_refused=2 heartbeat_timeout=0 session_revoked=0 " +
-            "pairing_approved=0 pairing_denied=0 pairing_failed=0";
+            "pairing_approved=0 pairing_denied=0 pairing_failed=0 pairing_approved_by_code=0 pairing_denied_by_operator=0";
         await Eventually(() => rig.Counters.Format() == expected, "counters differ from the documented example");
     }
 

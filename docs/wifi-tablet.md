@@ -1,8 +1,9 @@
-# Wi-Fi com o tablet: pareamento e a primeira janela (nunca executada)
+# Wi-Fi com o tablet: pareamento e janelas de teste
 
-Base: branch de tarefa. Este documento descreve o que foi construído até o tablet e o roteiro
-proposto para a primeira janela com ele. **Nada aqui foi executado na LAN, no tablet ou com a câmera.** O que foi
-provado está em "O que foi provado" e o que não foi, em "Não comprovado".
+Este documento descreve o que foi construído até o tablet e o roteiro das janelas com ele. Em **16/11/2026** uma janela
+na LAN, com o tablet real, comprovou o pareamento **por QR**, a sessão mTLS e a revogação (contadores: `authenticated=1
+completed=1 session_revoked=1 pairing_approved=1 pairing_denied=0`). Ainda faltam no aparelho o **código digitado** e o
+**Recusar**: ver [Segunda janela](#segunda-janela-código-digitado-e-recusar).
 
 Adaptação Android 9: [provedor, Keystore e teste API 28](wifi-android9.md). O APK anterior tinha 17 493 604 bytes;
 o atual tem 28 200 765 bytes (+10 707 161), incluindo Conscrypt Android 2.9.0 para quatro ABIs, com armeabi-v7a.
@@ -78,10 +79,8 @@ sem Stream Deck, sem toque e sem controle do PC.
 
 ## Não comprovado
 
-Câmera real, leitura do QR de um monitor, AndroidKeyStore e Conscrypt no tablet (a prova usou JSSE e chaves em
-software), `DIGEST_NONE`, o AndroidKeyStore/Conscrypt físicos do tablet, `ACCESS_LOCAL_NETWORK`, bind/WMI/firewall na
-LAN, a CLI `--wifi-bench` com `--wifi-pair-port` ponta a ponta, o comportamento em segundo plano, bloqueio e suspensão.
-O ensaio físico é exatamente o que fecha isso.
+No tablet: pareamento por código digitado, Recusar, `ACCESS_LOCAL_NETWORK` (só Android 17+), o comportamento em segundo
+plano, bloqueio e suspensão. O Wi-Fi no PanelHost de uso diário, com dados reais, ainda não existe.
 
 ## Pré-requisitos e aprovações (do mantenedor)
 
@@ -97,7 +96,7 @@ O ensaio físico é exatamente o que fecha isso.
    `C3E0CE4AFEC6E601E1E4D9DC9E2B90558DF58E1C51EB56C1B8B95869F12BCEE4` (APK de debug, depurável: só para a bancada). Conferir o hash antes de instalar.
 6. Quem opera: uma pessoa ao lado do tablet e do PC.
 
-## Roteiro proposto (ainda não autorizado)
+## Roteiro (cada janela pede autorização própria)
 
 **A. Preparação, sem rede (pode ser feita antes):**
 
@@ -112,7 +111,7 @@ O ensaio físico é exatamente o que fecha isso.
 $benchIp = '192.168.15.4'; $benchCidr = '192.168.15.0/24'; $benchInterface = 'Ethernet'
 $benchExecutable = '<raiz-do-repositorio>\windows\PanelHost\bin\Debug\net8.0-windows10.0.19041.0\PanelHost.exe'
 $benchGroup = 'PanelOS-Wifi-Bench'
-(Get-FileHash -Algorithm SHA256 -LiteralPath $benchExecutable).Hash   # esperado: C851AC265D29D6C0493D86EBE132EAD8D024D70BF8E6FF54B1DB132DE0E3FD0B (build final; refazer se recompilar)
+(Get-FileHash -Algorithm SHA256 -LiteralPath $benchExecutable).Hash   # anotar; comparar no fim da janela
 foreach ($rule in @(@{ Name = 'PanelOS-Wifi-Bench-Pair'; Port = 40001 }, @{ Name = 'PanelOS-Wifi-Bench-Session'; Port = 40002 })) {
   New-NetFirewallRule -Name $rule.Name -DisplayName $rule.Name -Group $benchGroup -Direction Inbound -Action Allow `
     -Program $benchExecutable -Protocol TCP -LocalAddress $benchIp -LocalPort $rule.Port -RemoteAddress $benchCidr `
@@ -166,7 +165,22 @@ mantém o enlace); motivo legível em cada falha; cabo preservado e retestado; s
 `protocol_refused` da linha de contadores e parar), "Não achei o PC" (regra de firewall, perfil de rede ou janela
 fechada). Nunca aceitar um certificado "para facilitar" e nunca mudar o perfil da rede para Private.
 
+## Segunda janela: código digitado e Recusar
+
+Fecha o que a janela de 16/11/2026 não exercitou. Usa os passos A, B, C1 a C3 e D do roteiro; no lugar de C4 a C7:
+
+1. **Recusar.** PC: **Usar código digitado**. Tablet: Configurações → **Conexão com o PC** → **Parear com um PC** →
+   **Digitar código**, digitar os 100 caracteres, **Parear**. Com a impressão digital igual nos dois lados, clicar em **Recusar** no PC.
+   Esperado: o tablet mostra "O PC não aceitou o pedido", o aparelho não entra na lista e um pareamento anterior continua valendo.
+2. **Código aprovado.** Gerar um código novo (o anterior foi gasto), digitar, **Parear** e **Aprovar**. Esperado: "Caminho em uso:
+   Wi-Fi" no tablet e, na Visão geral do Control Center, "Conexão: Wi-Fi, 1 aparelho conectado". Deixar 60 s.
+3. Esperar o fim da janela e guardar a linha de contadores. Critério: `pairing_denied_by_operator=1`, `pairing_approved_by_code=1`,
+   `authenticated` de pelo menos 1, `pairing_failed=0` e `protocol_refused=0`.
+
+Os dois contadores novos existem para isso: `pairing_approved` sozinho não distingue QR de código, e `pairing_denied` também
+conta pedidos expirados e abandonados.
+
 ## Rodada final antes da primeira janela (13/11/2026)
 
 Alterações pedidas pela revisão de segurança (K1, K3), revisão de UX e revisão independente: prefixo de chaves de teste, câmera ≥ 1280×720, cartão de aprovação,
-QR em pixels físicos, tela do tablet, notificação por caminho, impressão digital 2×4 nos dois lados, pareamento antigo preservado, "QR expirado", "tablet desistiu" e "limite de aparelhos atingido" no Control Center. **Não feitos:** a linha "Conexão com o tablet" da Visão geral (a revisão de UX permite entregar sem), o lock de dependências (K2: Gradle erification-metadata.xml e lock do NuGet) e abrir direto a seção Conexão com o PC ao tocar na notificação de Wi-Fi pausado. O teste do Service no cabo sem pareamento é um teste JVM da decisão de início (CarrierStartCoordinatorTest); um teste instrumentado do Service real não foi escrito nem rodado (sem ADB).
+QR em pixels físicos, tela do tablet, notificação por caminho, impressão digital 2×4 nos dois lados, pareamento antigo preservado, "QR expirado", "tablet desistiu" e "limite de aparelhos atingido" no Control Center. A linha de conexão da Visão geral e o lock de dependências (K2), que tinham ficado de fora, foram feitos em 15/12/2026 (para atualizar dependências, ver [CONTRIBUTING](../CONTRIBUTING.md)). **Não feito:** abrir direto a seção Conexão com o PC ao tocar na notificação de Wi-Fi pausado. O teste do Service no cabo sem pareamento é um teste JVM da decisão de início (CarrierStartCoordinatorTest); um teste instrumentado do Service real não foi escrito nem rodado (sem ADB).

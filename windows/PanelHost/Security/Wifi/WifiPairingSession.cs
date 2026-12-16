@@ -220,6 +220,9 @@ internal sealed class WifiPairingSession : IDisposable
         if (leaf is null)
         {
             _counters?.Increment(approved ? WifiBenchEvent.PairingFailed : WifiBenchEvent.PairingDenied);
+            // Cancelling also resolves the decision, but only after the outcome stopped being pending.
+            if (!approved && !timedOut && !abandoned && Outcome == WifiPairingOutcome.Pending)
+                _counters?.Increment(WifiBenchEvent.PairingDeniedByOperator);
             if (!abandoned) await RefuseAsync(wire, token).ConfigureAwait(false);
             Finish(abandoned ? WifiPairingOutcome.Abandoned : timedOut ? WifiPairingOutcome.Expired : limitReached ? WifiPairingOutcome.LimitReached :
                 approved ? WifiPairingOutcome.Denied : token.IsCancellationRequested ? WifiPairingOutcome.Cancelled : WifiPairingOutcome.Denied);
@@ -233,6 +236,7 @@ internal sealed class WifiPairingSession : IDisposable
         }
         // One credential per invitation: the listener closes as soon as the result has been sent.
         _counters?.Increment(WifiBenchEvent.PairingApproved);
+        if (_pinMode) _counters?.Increment(WifiBenchEvent.PairingApprovedByCode);
         Finish(WifiPairingOutcome.Approved);
     }
 
