@@ -8,8 +8,22 @@
     documented in docs/telemetry-cpu-sensors.md.
   -->
   <PropertyGroup>
+    <PanelShippedLibreHardwareMonitorLibVersion>0.9.6</PanelShippedLibreHardwareMonitorLibVersion>
     <LibreHardwareMonitorLibVersion
-      Condition="'$(LibreHardwareMonitorLibVersion)' == ''">0.9.6</LibreHardwareMonitorLibVersion>
+      Condition="'$(LibreHardwareMonitorLibVersion)' == ''">$(PanelShippedLibreHardwareMonitorLibVersion)</LibreHardwareMonitorLibVersion>
+  </PropertyGroup>
+
+  <!--
+    Every project restores from its committed packages.lock.json and stops when
+    a package version or content hash differs. Update it on purpose, as described
+    in CONTRIBUTING.md. A command-line LibreHardwareMonitorLib comparison is not
+    the shipped build: it resolves freely and keeps its lock file in obj/.
+  -->
+  <PropertyGroup>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <PanelPinnedRestore Condition="'$(LibreHardwareMonitorLibVersion)' == '$(PanelShippedLibreHardwareMonitorLibVersion)'">true</PanelPinnedRestore>
+    <RestoreLockedMode Condition="'$(RestoreLockedMode)' == '' and '$(PanelPinnedRestore)' == 'true'">true</RestoreLockedMode>
+    <NuGetLockFilePath Condition="'$(PanelPinnedRestore)' != 'true'">$(MSBuildProjectDirectory)\obj\packages.compare.lock.json</NuGetLockFilePath>
   </PropertyGroup>
 
   <!-- Human-readable diagnostics only; protocol versions remain the contract. -->
