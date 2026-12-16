@@ -34,6 +34,7 @@ internal sealed class PanelClientSession
     private readonly ITouchInjectionService _touchInjectionService;
     private readonly IStreamDeckService _streamDeckService;
     private readonly LoopMediaService? _loopMediaService;
+    private readonly AudioMixerService? _audioMixer;
     private readonly VideoSessionLifetime? _videoSessionLifetime;
     private readonly PanelHostRuntimeState? _runtimeState;
     private readonly ILogger<PanelClientSession> _logger;
@@ -69,7 +70,8 @@ internal sealed class PanelClientSession
         LocalNoticeBroker? notices = null,
         ClaudePermissionBroker? permissions = null,
         ProcessTerminationService? termination = null,
-        LoopMediaService? loopMediaService = null)
+        LoopMediaService? loopMediaService = null,
+        AudioMixerService? audioMixer = null)
     {
         _telemetryService = telemetryService;
         _mediaService = mediaService;
@@ -88,6 +90,7 @@ internal sealed class PanelClientSession
         _permissions = permissions;
         _termination = termination;
         _loopMediaService = loopMediaService;
+        _audioMixer = audioMixer;
     }
 
     public Task HandleAsync(IPanelConnection connection, CancellationToken cancellationToken) =>
@@ -117,6 +120,8 @@ internal sealed class PanelClientSession
                 _streamDeckService.IsAvailable;
             var supportsLoopMedia = hello.SupportsFeature(ProtocolFeatures.LoopMedia) &&
                 _loopMediaService is not null;
+            var supportsAudioMixer = hello.SupportsFeature(ProtocolFeatures.AudioMixer) &&
+                _audioMixer is not null;
             var negotiatedFeatures = new List<string>();
             var supportsForegroundPresents = hello.SupportsFeature(ProtocolFeatures.ForegroundPresents);
             if (supportsForegroundPresents) negotiatedFeatures.Add(ProtocolFeatures.ForegroundPresents);
@@ -141,6 +146,7 @@ internal sealed class PanelClientSession
             if (supportsTouch) negotiatedFeatures.Add(ProtocolFeatures.Touch);
             if (supportsStreamDeck) negotiatedFeatures.Add(ProtocolFeatures.StreamDeck);
             if (supportsLoopMedia) negotiatedFeatures.Add(ProtocolFeatures.LoopMedia);
+            if (supportsAudioMixer) negotiatedFeatures.Add(ProtocolFeatures.AudioMixer);
             managementGeneration = _runtimeState?.ControlConnected(
                 hello.ProtocolVersion,
                 negotiatedFeatures) ?? 0;
@@ -211,6 +217,16 @@ internal sealed class PanelClientSession
             void OnLoopMediaChanged(object? sender, EventArgs args) =>
                 loopMediaStates.Writer.TryWrite(0);
 
+            var audioMixerStates = Channel.CreateBounded<byte>(
+                new BoundedChannelOptions(1)
+                {
+                    FullMode = BoundedChannelFullMode.DropOldest,
+                    SingleReader = true,
+                    SingleWriter = false,
+                });
+            void OnAudioMixerChanged(object? sender, EventArgs args) =>
+                audioMixerStates.Writer.TryWrite(0);
+
             void OnMediaStateChanged(object? sender, MediaStateChangedEventArgs eventArgs) =>
                 mediaUpdates.Writer.TryWrite(eventArgs);
 
@@ -247,10 +263,17 @@ internal sealed class PanelClientSession
             Task? desktopOperationTask = null;
             Task? streamDeckSenderTask = null;
             Task? loopMediaSenderTask = null;
+            Task? audioMixerSenderTask = null;
+            var audioMixerLease = supportsAudioMixer ? new object() : null;
 
             try
             {
                 var initialArtwork = _mediaService.CurrentArtwork;
+                if (audioMixerLease is not null)
+                {
+                    _audioMixer!.StateChanged += OnAudioMixerChanged;
+                    audioMixerStates.Writer.TryWrite(0);
+                }
                 if (supportsLoopMedia)
                 {
                     _loopMediaService!.StateChanged += OnLoopMediaChanged;
@@ -305,6 +328,7 @@ internal sealed class PanelClientSession
                     supportsTouch,
                     supportsStreamDeck,
                     supportsLoopMedia,
+                    audioMixerLease,
                     desktopCommands.Writer,
                     sessionCancellation.Token);
                 telemetryTask = SendTelemetryAsync(
@@ -342,6 +366,15 @@ internal sealed class PanelClientSession
                         sessionCancellation.Token);
                 }
 
+                if (audioMixerLease is not null)
+                {
+                    audioMixerSenderTask = SendAudioMixerStatesAsync(
+                        connection,
+                        audioMixerLease,
+                        audioMixerStates.Reader,
+                        sessionCancellation.Token);
+                }
+
                 if (supportsStreamDeck)
                 {
                     streamDeckSenderTask = SendStreamDeckLayoutsAsync(
@@ -361,6 +394,7 @@ internal sealed class PanelClientSession
                         desktopOperationTask,
                         streamDeckSenderTask,
                         loopMediaSenderTask,
+                        audioMixerSenderTask,
                     }
                         .OfType<Task>());
             }
@@ -372,6 +406,12 @@ internal sealed class PanelClientSession
                 {
                     _touchInjectionService.CancelActiveContact(
                         "control connection teardown");
+                }
+                // Before waiting for anything else: a held "talk" button must not
+                // keep the microphone open once the tablet is gone.
+                if (audioMixerLease is not null)
+                {
+                    await _audioMixer!.DetachAsync(audioMixerLease);
                 }
                 desktopCommands.Writer.TryComplete();
                 await ObserveSessionTasksAsync(
@@ -404,6 +444,9 @@ internal sealed class PanelClientSession
                 if (supportsLoopMedia)
                     _loopMediaService!.StateChanged -= OnLoopMediaChanged;
                 loopMediaStates.Writer.TryComplete();
+                if (supportsAudioMixer)
+                    _audioMixer!.StateChanged -= OnAudioMixerChanged;
+                audioMixerStates.Writer.TryComplete();
                 await ObserveSessionTasksAsync(
                     cancellationToken,
                     telemetryTask,
@@ -411,7 +454,8 @@ internal sealed class PanelClientSession
                     volumeTask,
                     desktopSenderTask,
                     streamDeckSenderTask,
-                    loopMediaSenderTask);
+                    loopMediaSenderTask,
+                    audioMixerSenderTask);
 
                 _logger.LogInformation(
                     "PanelHome control session disconnected; session={Session}",
@@ -515,6 +559,8 @@ internal sealed class PanelClientSession
 
         if (_loopMediaService is not null && hello.SupportsFeature(ProtocolFeatures.LoopMedia))
             features.Add(ProtocolFeatures.LoopMedia);
+        if (_audioMixer is not null && hello.SupportsFeature(ProtocolFeatures.AudioMixer))
+            features.Add(ProtocolFeatures.AudioMixer);
 
         await connection.WriteAsync(
             new HelloAckMessage
@@ -550,6 +596,7 @@ internal sealed class PanelClientSession
         bool supportsTouch,
         bool supportsStreamDeck,
         bool supportsLoopMedia,
+        object? audioMixerLease,
         ChannelWriter<DesktopCommand> desktopCommands,
         CancellationToken cancellationToken)
     {
@@ -585,6 +632,7 @@ internal sealed class PanelClientSession
                         supportsTouch,
                         supportsStreamDeck,
                         supportsLoopMedia,
+                        audioMixerLease,
                         desktopCommands,
                         cancellationToken);
                     break;
@@ -610,6 +658,7 @@ internal sealed class PanelClientSession
         bool supportsTouch,
         bool supportsStreamDeck,
         bool supportsLoopMedia,
+        object? audioMixerLease,
         ChannelWriter<DesktopCommand> desktopCommands,
         CancellationToken cancellationToken)
     {
@@ -774,6 +823,15 @@ internal sealed class PanelClientSession
             var chunk = await _loopMediaService!.ReadChunkAsync(
                 command.MediaId, command.Offset ?? -1, cancellationToken);
             await connection.WriteAsync(chunk, cancellationToken);
+            return;
+        }
+
+        if (command.Command.StartsWith(CommandNames.AudioMixerPrefix, StringComparison.Ordinal))
+        {
+            var error = audioMixerLease is null
+                ? ErrorCodes.UnknownCommand
+                : await HandleAudioMixerCommandAsync(audioMixerLease, command);
+            if (error is not null) await SendErrorAsync(connection, error, cancellationToken);
             return;
         }
 
@@ -958,6 +1016,51 @@ internal sealed class PanelClientSession
     {
         await foreach (var signal in states.ReadAllAsync(cancellationToken))
             await connection.WriteAsync(_loopMediaService!.GetState(), cancellationToken);
+    }
+
+    private async Task SendAudioMixerStatesAsync(
+        JsonLineConnection connection,
+        object lease,
+        ChannelReader<byte> states,
+        CancellationToken cancellationToken)
+    {
+        // Here and not in the handshake path: a slow Windows audio service
+        // delays only the mixer, never the rest of the session.
+        await _audioMixer!.AttachAsync(lease, cancellationToken);
+        await foreach (var signal in states.ReadAllAsync(cancellationToken))
+            await connection.WriteAsync(_audioMixer.GetState(), cancellationToken);
+    }
+
+    /// <summary>Returns the protocol error to answer with, or null when the command was well formed.</summary>
+    private async Task<string?> HandleAudioMixerCommandAsync(object lease, CommandMessage command)
+    {
+        var target = AudioMixerProtocolLimits.IsValidId(command.TargetId) ? command.TargetId : null;
+        Task? operation = command switch
+        {
+            { Command: CommandNames.AudioMixerSessionVolume, Value: >= 0 and <= 100 } when target is not null =>
+                _audioMixer!.SetAppVolumeAsync(lease, target, command.Value.Value),
+            { Command: CommandNames.AudioMixerSessionMute, Enabled: bool muted } when target is not null =>
+                _audioMixer!.SetAppMuteAsync(lease, target, muted),
+            { Command: CommandNames.AudioMixerSetDefault } when target is not null =>
+                _audioMixer!.SetDefaultDeviceAsync(lease, target),
+            { Command: CommandNames.AudioMixerMicMute, Enabled: bool muted } =>
+                _audioMixer!.SetMicrophoneMuteAsync(lease, muted),
+            { Command: CommandNames.AudioMixerTalkMode, Enabled: bool on } =>
+                _audioMixer!.SetTalkModeAsync(lease, on),
+            { Command: CommandNames.AudioMixerTalk, Enabled: bool open } =>
+                _audioMixer!.SetTalkingAsync(lease, open),
+            _ => null,
+        };
+        if (operation is null)
+        {
+            return command.Command is CommandNames.AudioMixerSessionVolume or CommandNames.AudioMixerSessionMute
+                or CommandNames.AudioMixerSetDefault or CommandNames.AudioMixerMicMute
+                or CommandNames.AudioMixerTalkMode or CommandNames.AudioMixerTalk
+                ? ErrorCodes.InvalidMessage
+                : ErrorCodes.UnknownCommand;
+        }
+        await operation;
+        return null;
     }
 
     private static async Task SendStreamDeckLayoutsAsync(

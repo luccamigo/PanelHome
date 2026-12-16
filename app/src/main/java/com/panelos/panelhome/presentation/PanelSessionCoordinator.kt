@@ -40,6 +40,7 @@ import com.panelos.panelhome.domain.protocol.DesktopCommand
 import com.panelos.panelhome.domain.protocol.DesktopErrorCode
 import com.panelos.panelhome.domain.protocol.PanelCommand
 import com.panelos.panelhome.domain.protocol.PanelProtocol
+import com.panelos.panelhome.domain.protocol.AudioMixerVolumeCommand
 import com.panelos.panelhome.domain.protocol.SetVolumeCommand
 import com.panelos.panelhome.domain.protocol.StreamDeckIconsRequestCommand
 import com.panelos.panelhome.domain.protocol.StreamDeckInvokeCommand
@@ -161,6 +162,13 @@ internal class PanelSessionCoordinator(
         enqueueCommand = ::enqueueCommand,
         logger = videoLogger,
     )
+    private val audioMixerController = AudioMixerController(
+        scope = scope,
+        enqueueCommand = ::enqueueCommand,
+        onStateChanged = { audioMixer ->
+            _uiState.update { it.copy(audioMixer = audioMixer) }
+        },
+    )
     private val loopMediaController = LoopMediaController(
         directory = loopMediaDirectory,
         logger = videoLogger,
@@ -263,6 +271,14 @@ internal class PanelSessionCoordinator(
     override fun dismissNoticeBanner() = integrationsController.dismissBanner()
     override fun permissionShown(requestId: String) = integrationsController.permissionShown(requestId)
     override fun respondToPermission(requestId: String, decision: String) = integrationsController.respond(requestId, decision)
+
+    override fun setAppVolume(id: String, volumePercent: Int) = audioMixerController.setVolume(id, volumePercent)
+    override fun finishAppVolumeChange(id: String, volumePercent: Int) = audioMixerController.finishVolume(id, volumePercent)
+    override fun toggleAppMute(id: String) = audioMixerController.toggleMute(id)
+    override fun selectAudioDevice(id: String) = audioMixerController.selectDevice(id)
+    override fun toggleMicrophoneMute() = audioMixerController.toggleMicrophoneMute()
+    override fun setTalkMode(enabled: Boolean) = audioMixerController.setTalkMode(enabled)
+    override fun setTalking(talking: Boolean) = audioMixerController.setTalking(talking)
 
     override fun enterAmbient() = setMode(PanelMode.AMBIENT)
 
@@ -398,6 +414,7 @@ internal class PanelSessionCoordinator(
     fun close() {
         sessionJob.cancel()
         mediaController.close()
+        audioMixerController.close()
         touchController.cancelActive()
         outgoingCommands.close()
         desktopController.close()
@@ -425,6 +442,7 @@ internal class PanelSessionCoordinator(
                 }
                 streamDeckController.onDisconnected()
                 loopMediaController.onDisconnected()
+                audioMixerController.onDisconnected()
                 reconcileVideoLifecycle()
             }
 
@@ -454,6 +472,7 @@ internal class PanelSessionCoordinator(
                     enqueueCommand(com.panelos.panelhome.domain.protocol.ProcessesOptionsCommand(preferences.sort, preferences.grouped))
                 }
                 loopMediaController.onConnected(event.features)
+                audioMixerController.onConnected(event.features)
                 videoLogger.debug(
                     "[TouchDebug] HANDSHAKE hostFeatures=${event.features.sorted()} " +
                         "touchNegotiated=${PanelProtocol.FEATURE_TOUCH in event.features}",
@@ -513,6 +532,9 @@ internal class PanelSessionCoordinator(
                 streamDeckController.applyIcon(event.icon)
             }
 
+            is PanelConnectionEvent.AudioMixerStateReceived ->
+                audioMixerController.applyState(event.state)
+
             is PanelConnectionEvent.LoopMediaStateReceived ->
                 loopMediaController.applyState(event.state)
 
@@ -551,6 +573,7 @@ internal class PanelSessionCoordinator(
                 }
                 streamDeckController.onDisconnected()
                 loopMediaController.onDisconnected()
+                audioMixerController.onDisconnected()
                 reconcileVideoLifecycle()
             }
         }
@@ -810,6 +833,12 @@ internal class PanelOutgoingCommandQueue(private val capacity: Int) {
                 it.connectionId == connectionId && it.command is SetVolumeCommand
             }
         }
+        if (command is AudioMixerVolumeCommand) {
+            return pending.indexOfLast {
+                it.connectionId == connectionId &&
+                    (it.command as? AudioMixerVolumeCommand)?.targetId == command.targetId
+            }
+        }
         if (command !is TouchCommand || command.action != TouchCommandAction.MOVE) return -1
         for (index in pending.lastIndex downTo 0) {
             val existing = pending[index]
@@ -825,6 +854,7 @@ internal class PanelOutgoingCommandQueue(private val capacity: Int) {
 
     private fun PanelCommand.isCoalescibleState(): Boolean =
         this is SetVolumeCommand ||
+            this is AudioMixerVolumeCommand ||
             this is TouchCommand && action == TouchCommandAction.MOVE
 
     private fun PanelCommand.isTouchBoundary(): Boolean =

@@ -90,4 +90,20 @@ class PanelNavTest {
         assertTrue(full.isShortcutsPage(1) && full.isShortcutsPage(3))
         assertFalse(full.isShortcutsPage(0) || full.isShortcutsPage(4))
     }
+
+    @Test
+    fun audioSitsBetweenAlertsAndMediaAndWorksWithoutThem() {
+        val all = full.copy(hasAudio = true)
+        assertEquals(6, all.audioPage)
+        assertEquals(7, all.mediaPage)
+        assertEquals(8, all.pageCount)
+        assertEquals(NavDestination.AUDIO, all.destinationOf(6))
+        assertEquals(NavDestination.MEDIA, all.destinationOf(7))
+        assertEquals(listOf(NavDestination.ALERTS, NavDestination.AUDIO, NavDestination.MEDIA), all.destinations.takeLast(3))
+
+        val onlyAudio = HomeLayout(streamDeckPageCount = 0, hasAudio = true)
+        assertEquals(1, onlyAudio.audioPage)
+        assertEquals(2, onlyAudio.pageCount)
+        assertNull(full.audioPage)
+    }
 }

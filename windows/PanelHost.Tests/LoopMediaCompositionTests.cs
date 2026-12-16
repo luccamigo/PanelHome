@@ -21,6 +21,8 @@ public sealed class LoopMediaCompositionTests
         var session = host.Services.GetRequiredService<PanelClientSession>();
         var service = host.Services.GetRequiredService<LoopMediaService>();
         Assert.AreSame(service, Field<LoopMediaService?>(session, "_loopMediaService"));
+        Assert.AreSame(host.Services.GetRequiredService<AudioMixerService>(),
+            Field<AudioMixerService?>(session, "_audioMixer"));
     }
 
     [TestMethod]

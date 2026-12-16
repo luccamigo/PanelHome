@@ -266,6 +266,13 @@ internal class PanelSessionServiceRuntime(
     override fun dismissNoticeBanner() { activeSession()?.dismissNoticeBanner() }
     override fun permissionShown(requestId: String) { activeSession()?.permissionShown(requestId) }
     override fun respondToPermission(requestId: String, decision: String) { activeSession()?.respondToPermission(requestId, decision) }
+    override fun setAppVolume(id: String, volumePercent: Int) { activeSession()?.setAppVolume(id, volumePercent) }
+    override fun finishAppVolumeChange(id: String, volumePercent: Int) { activeSession()?.finishAppVolumeChange(id, volumePercent) }
+    override fun toggleAppMute(id: String) { activeSession()?.toggleAppMute(id) }
+    override fun selectAudioDevice(id: String) { activeSession()?.selectAudioDevice(id) }
+    override fun toggleMicrophoneMute() { activeSession()?.toggleMicrophoneMute() }
+    override fun setTalkMode(enabled: Boolean) { activeSession()?.setTalkMode(enabled) }
+    override fun setTalking(talking: Boolean) { activeSession()?.setTalking(talking) }
 
     private companion object {
         fun disconnectedState() = PanelUiState(

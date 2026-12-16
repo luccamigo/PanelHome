@@ -69,6 +69,7 @@ private fun NavDestination.spec() = when (this) {
     NavDestination.SHORTCUTS -> NavSpec(R.drawable.ic_shortcuts, R.string.streamdeck_title)
     NavDestination.COMPUTER -> NavSpec(R.drawable.ic_computer, R.string.nav_computer)
     NavDestination.ALERTS -> NavSpec(R.drawable.ic_alerts, R.string.nav_alerts)
+    NavDestination.AUDIO -> NavSpec(R.drawable.ic_volume, R.string.nav_audio)
     NavDestination.MEDIA -> NavSpec(R.drawable.ic_media, R.string.loop_media_title)
 }
 

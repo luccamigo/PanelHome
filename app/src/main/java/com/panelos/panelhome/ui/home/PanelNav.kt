@@ -1,11 +1,11 @@
 package com.panelos.panelhome.ui.home
 
-/** The five places the bottom bar can take the user. */
-internal enum class NavDestination { PANEL, SHORTCUTS, COMPUTER, ALERTS, MEDIA }
+/** The places the bottom bar can take the user. */
+internal enum class NavDestination { PANEL, SHORTCUTS, COMPUTER, ALERTS, AUDIO, MEDIA }
 
 /**
  * Where each destination lives in the carousel. Pure on purpose: the order
- * (Painel, Atalhos 1..N, Computador, Avisos, Mídia) is the contract between
+ * (Painel, Atalhos 1..N, Computador, Avisos, Áudio, Mídia) is the contract between
  * the pager, the bottom bar and the pages that jump around.
  *
  * Processes is not a page: it is a tab inside Computador, so it adds none.
@@ -15,13 +15,16 @@ internal data class HomeLayout(
     val hasComputer: Boolean = false,
     val hasAlerts: Boolean = false,
     val hasMedia: Boolean = false,
+    val hasAudio: Boolean = false,
 ) {
     private val shortcuts = streamDeckPageCount.coerceAtLeast(0)
-    private val extraCount = (if (hasComputer) 1 else 0) + (if (hasAlerts) 1 else 0)
+    private val extraCount = (if (hasComputer) 1 else 0) + (if (hasAlerts) 1 else 0) + (if (hasAudio) 1 else 0)
 
     val pageCount: Int = homePageCount(shortcuts, extraCount, hasMedia)
     val computerPage: Int? = if (hasComputer) 1 + shortcuts else null
     val alertsPage: Int? = if (hasAlerts) 1 + shortcuts + (if (hasComputer) 1 else 0) else null
+    /** The last of the fixed pages, so it closes their range. */
+    val audioPage: Int? = if (hasAudio) shortcuts + extraCount else null
     val mediaPage: Int? = loopMediaPageIndex(shortcuts, hasMedia, extraCount)
 
     /** Destinations that exist, in bar order. Unavailable ones are left out, not greyed. */
@@ -30,6 +33,7 @@ internal data class HomeLayout(
         if (shortcuts > 0) add(NavDestination.SHORTCUTS)
         if (hasComputer) add(NavDestination.COMPUTER)
         if (hasAlerts) add(NavDestination.ALERTS)
+        if (hasAudio) add(NavDestination.AUDIO)
         if (hasMedia) add(NavDestination.MEDIA)
     }
 
@@ -39,6 +43,7 @@ internal data class HomeLayout(
         page <= shortcuts -> NavDestination.SHORTCUTS
         page == computerPage -> NavDestination.COMPUTER
         page == alertsPage -> NavDestination.ALERTS
+        page == audioPage -> NavDestination.AUDIO
         page == mediaPage -> NavDestination.MEDIA
         else -> NavDestination.PANEL
     }
@@ -49,6 +54,7 @@ internal data class HomeLayout(
         NavDestination.SHORTCUTS -> if (shortcuts > 0) 1 else null
         NavDestination.COMPUTER -> computerPage
         NavDestination.ALERTS -> alertsPage
+        NavDestination.AUDIO -> audioPage
         NavDestination.MEDIA -> mediaPage
     }
 

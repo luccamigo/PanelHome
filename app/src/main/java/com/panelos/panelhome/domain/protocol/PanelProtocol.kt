@@ -24,6 +24,8 @@ object PanelProtocol {
 
     /** Additive: without it on both sides no `loop_media.*` message is exchanged. */
     const val FEATURE_LOOP_MEDIA = "loop_media"
+    /** Additive: volume per program, microphone and default devices of the PC. */
+    const val FEATURE_AUDIO_MIXER = "audio_mixer"
     const val FEATURE_FOREGROUND_PRESENTS = "foreground_presents_v1"
     /** Additive: the host may send up to [MAX_PROCESS_ITEMS] processes instead of the top 15. */
     const val FEATURE_PROCESSES_FULL = "processes_full_v1"
@@ -40,6 +42,7 @@ object PanelProtocol {
         FEATURE_LOCAL_NOTICES,
         FEATURE_CLAUDE_PERMISSIONS,
         FEATURE_LOOP_MEDIA,
+        FEATURE_AUDIO_MIXER,
         FEATURE_FOREGROUND_PRESENTS,
         FEATURE_PROCESSES_FULL,
     )
@@ -110,6 +113,7 @@ enum class PanelMessageType(val wireValue: String) {
     CLAUDE_PERMISSIONS("claude_permissions"),
     LOOP_MEDIA_STATE("loop_media.state"),
     LOOP_MEDIA_CHUNK("loop_media.chunk"),
+    AUDIO_MIXER_STATE("audio_mixer.state"),
     ;
 
     companion object {
@@ -140,6 +144,12 @@ sealed interface PanelCommand {
                 ClaudeShownCommand.WIRE_VALUE,
                 ClaudeRespondCommand.WIRE_VALUE,
                 LoopMediaRequestCommand.WIRE_VALUE,
+                AudioMixerVolumeCommand.WIRE_VALUE,
+                AudioMixerMuteCommand.WIRE_VALUE,
+                AudioMixerDefaultDeviceCommand.WIRE_VALUE,
+                AudioMixerMicrophoneMuteCommand.WIRE_VALUE,
+                AudioMixerTalkModeCommand.WIRE_VALUE,
+                AudioMixerTalkCommand.WIRE_VALUE,
                 -> throw PanelProtocolException(
                     "Stream Deck commands require their own fields: $value",
                 )

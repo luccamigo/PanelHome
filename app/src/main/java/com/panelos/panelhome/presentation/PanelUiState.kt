@@ -33,6 +33,7 @@ data class PanelUiState(
     val monitoring: MonitoringState = MonitoringState(),
     val integrations: LocalIntegrationsState = LocalIntegrationsState(),
     val loopMedia: LoopMediaUiState = LoopMediaUiState(),
+    val audioMixer: AudioMixerUiState = AudioMixerUiState(),
     /** FPS of the app in front on the PC. Born [FpsState.Unavailable]: nothing produces it yet. */
     val fps: FpsState = FpsState.Unavailable,
 )

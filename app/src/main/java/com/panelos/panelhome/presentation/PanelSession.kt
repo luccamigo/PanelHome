@@ -40,4 +40,11 @@ interface PanelSession {
     fun dismissNoticeBanner() {}
     fun permissionShown(requestId: String) {}
     fun respondToPermission(requestId: String, decision: String) {}
+    fun setAppVolume(id: String, volumePercent: Int) {}
+    fun finishAppVolumeChange(id: String, volumePercent: Int) {}
+    fun toggleAppMute(id: String) {}
+    fun selectAudioDevice(id: String) {}
+    fun toggleMicrophoneMute() {}
+    fun setTalkMode(enabled: Boolean) {}
+    fun setTalking(talking: Boolean) {}
 }

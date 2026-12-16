@@ -46,7 +46,8 @@ import kotlin.math.roundToInt
  * Material slider's pill-plus-dot is replaced by custom [Slider] parts. The
  * whole control is 48 dp tall to touch.
  *
- * [large] is for the idle media card, where the volume is the main thing.
+ * [subject] names the program for the screen reader; without it this is the
+ * volume of the whole PC. [large] is for the idle media card, where the volume is the main thing.
  */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
@@ -59,6 +60,7 @@ internal fun VolumeControl(
     modifier: Modifier = Modifier,
     large: Boolean = false,
     ringColor: Color = PanelSurface,
+    subject: String? = null,
 ) {
     val authoritative = volume.volumePercent.coerceIn(0, 100)
     var sliderValue by remember { mutableFloatStateOf(authoritative.toFloat()) }
@@ -70,8 +72,10 @@ internal fun VolumeControl(
         }
     }
     val displayed = sliderValue.roundToInt().coerceIn(0, 100)
-    val muteDescription = stringResource(if (volume.isMuted) R.string.volume_unmute else R.string.volume_mute)
-    val sliderDescription = stringResource(R.string.volume_slider_description)
+    val muteDescription = stringResource(if (volume.isMuted) R.string.volume_unmute else R.string.volume_mute) +
+        if (subject != null) ": $subject" else ""
+    val sliderDescription = if (subject == null) stringResource(R.string.volume_slider_description)
+    else stringResource(R.string.audio_app_slider_description, subject)
 
     Row(
         modifier = modifier.fillMaxWidth().alpha(if (enabled) 1f else 0.4f),

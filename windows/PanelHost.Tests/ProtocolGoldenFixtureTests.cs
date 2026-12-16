@@ -31,6 +31,7 @@ public sealed class ProtocolGoldenFixtureTests
                 MessageTypes.StreamDeckIcon => PanelJson.Serialize(PanelJson.Deserialize<StreamDeckIconMessage>(source)),
                 MessageTypes.LoopMediaState => PanelJson.Serialize(PanelJson.Deserialize<LoopMediaStateMessage>(source)),
                 MessageTypes.LoopMediaChunk => PanelJson.Serialize(PanelJson.Deserialize<LoopMediaChunkMessage>(source)),
+                MessageTypes.AudioMixerState => PanelJson.Serialize(PanelJson.Deserialize<AudioMixerStateMessage>(source)),
                 _ => throw new AssertFailedException($"Unhandled fixture type {envelope.Type}"),
             };
 
@@ -114,7 +115,7 @@ public sealed class ProtocolGoldenFixtureTests
     }
 
     private static IEnumerable<string> ValidControlFixtures() =>
-        new[] { "control", "telemetry", "streamdeck", "loop_media", "errors" }
+        new[] { "control", "telemetry", "streamdeck", "loop_media", "audio_mixer", "errors" }
             .SelectMany(directory => Directory.GetFiles(
                 Path.Combine(FixtureRoot(), directory),
                 "*.json",

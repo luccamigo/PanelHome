@@ -15,6 +15,7 @@ internal class MonitoringPreferencesStore(context: Context) {
         noticesPage = preferences.getBoolean("notices_page", true),
         noticesOnDesktop = preferences.getBoolean("notices_on_desktop", true),
         permissionSound = preferences.getBoolean("permission_sound", false),
+        audioPage = preferences.getBoolean("audio_page", true),
     )
 
     fun write(value: MonitoringPreferences) {
@@ -22,6 +23,7 @@ internal class MonitoringPreferencesStore(context: Context) {
             .putBoolean("processes_page", value.processesPage).putInt("window_minutes", value.windowMinutes)
             .putString("sort", value.sort.wireValue).putBoolean("grouped", value.grouped).apply()
         preferences.edit().putBoolean("notices_page", value.noticesPage)
-            .putBoolean("notices_on_desktop", value.noticesOnDesktop).putBoolean("permission_sound", value.permissionSound).apply()
+            .putBoolean("notices_on_desktop", value.noticesOnDesktop).putBoolean("permission_sound", value.permissionSound)
+            .putBoolean("audio_page", value.audioPage).apply()
     }
 }

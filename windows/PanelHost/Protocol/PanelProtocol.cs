@@ -26,6 +26,7 @@ public static class MessageTypes
     public const string StreamDeckIcon = "streamdeck.icon";
     public const string LoopMediaState = "loop_media.state";
     public const string LoopMediaChunk = "loop_media.chunk";
+    public const string AudioMixerState = "audio_mixer.state";
 }
 
 public static class ProtocolFeatures
@@ -43,6 +44,9 @@ public static class ProtocolFeatures
     /// </summary>
     public const string StreamDeck = "stream_deck";
     public const string LoopMedia = "loop_media";
+
+    /// <summary>Additive: per-app volume, microphone and default devices. Announced only to clients that ask for it.</summary>
+    public const string AudioMixer = "audio_mixer";
     public const string ForegroundPresents = "foreground_presents_v1";
 
     /// <summary>Additive: the client accepts up to <c>ProcessListOptions.FullListLimit</c> processes; without it the host keeps the old top 15.</summary>
@@ -115,6 +119,13 @@ public static class CommandNames
     public const string StreamDeckInvoke = "streamdeck.invoke";
     public const string StreamDeckIconsRequest = "streamdeck.icons.request";
     public const string LoopMediaRequest = "loop_media.request";
+    public const string AudioMixerPrefix = "audio_mixer.";
+    public const string AudioMixerSessionVolume = "audio_mixer.session_volume";
+    public const string AudioMixerSessionMute = "audio_mixer.session_mute";
+    public const string AudioMixerMicMute = "audio_mixer.mic_mute";
+    public const string AudioMixerTalkMode = "audio_mixer.talk_mode";
+    public const string AudioMixerTalk = "audio_mixer.talk";
+    public const string AudioMixerSetDefault = "audio_mixer.set_default";
 
     public static bool TryParse(string value, out MediaCommand command)
     {

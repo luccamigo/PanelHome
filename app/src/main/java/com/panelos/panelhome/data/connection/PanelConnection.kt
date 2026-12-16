@@ -2,6 +2,7 @@ package com.panelos.panelhome.data.connection
 
 import com.panelos.panelhome.domain.model.MediaArtwork
 import com.panelos.panelhome.domain.protocol.DesktopStateMessage
+import com.panelos.panelhome.domain.protocol.AudioMixerStateMessage
 import com.panelos.panelhome.domain.protocol.LoopMediaChunkMessage
 import com.panelos.panelhome.domain.protocol.LoopMediaStateMessage
 import com.panelos.panelhome.domain.protocol.PanelCommand
@@ -78,6 +79,10 @@ sealed interface PanelConnectionEvent {
 
     data class StreamDeckIconReceived(
         val icon: StreamDeckIconMessage,
+    ) : PanelConnectionEvent
+
+    data class AudioMixerStateReceived(
+        val state: AudioMixerStateMessage,
     ) : PanelConnectionEvent
 
     data class LoopMediaStateReceived(

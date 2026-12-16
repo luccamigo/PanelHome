@@ -454,7 +454,8 @@ public sealed class StreamDeckSessionTests
             bool streamDeckAvailable = true,
             int maximumIconBytes = 512 * 1024,
             StreamDeckRuntime? runtime = null,
-            LoopMediaService? loopMediaService = null)
+            LoopMediaService? loopMediaService = null,
+            AudioMixerService? audioMixer = null)
         {
             var ownsRuntime = runtime is null;
             runtime ??= CreateRuntime(maximumIconBytes);
@@ -477,7 +478,8 @@ public sealed class StreamDeckSessionTests
                 streamDeckService: streamDeckAvailable
                     ? runtime.Service
                     : UnavailableStreamDeckService.Instance,
-                loopMediaService: loopMediaService);
+                loopMediaService: loopMediaService,
+                audioMixer: audioMixer);
             var sessionTask = session.HandleAsync(
                 new StreamPanelConnection(
                     PanelChannelId.Control,

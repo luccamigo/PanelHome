@@ -1,5 +1,6 @@
 package com.panelos.panelhome.data.connection
 
+import com.panelos.panelhome.domain.protocol.AudioMixerStateMessage
 import com.panelos.panelhome.domain.protocol.CommandMessage
 import com.panelos.panelhome.domain.protocol.DesktopStateMessage
 import com.panelos.panelhome.domain.protocol.ErrorMessage
@@ -341,6 +342,10 @@ class TransportPanelConnection(
 
                 is StreamDeckIconMessage -> mutableEvents.emit(
                     PanelConnectionEvent.StreamDeckIconReceived(message),
+                )
+
+                is AudioMixerStateMessage -> mutableEvents.emit(
+                    PanelConnectionEvent.AudioMixerStateReceived(message),
                 )
 
                 is LoopMediaStateMessage -> mutableEvents.emit(

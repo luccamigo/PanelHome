@@ -203,6 +203,10 @@ internal static class PanelHostApplication
             return new LoopMediaService(new PanelOS.Windows.LoopMedia.JsonLoopMediaStore(log: Log), Log);
         });
 
+        services.AddSingleton(provider => new AudioMixerService(
+            new CoreAudioMixerBackend(),
+            provider.GetRequiredService<ILogger<AudioMixerService>>()));
+
         services.AddSingleton<IPanelTransport>(provider =>
             options.Transport == PanelHostTransportKind.Usb
                 ? new NativeUsbTransport(
@@ -222,7 +226,8 @@ internal static class PanelHostApplication
             notices: provider.GetRequiredService<LocalNoticeBroker>(),
             permissions: provider.GetRequiredService<ClaudePermissionBroker>(),
             termination: provider.GetRequiredService<ProcessTerminationService>(),
-            loopMediaService: provider.GetRequiredService<LoopMediaService>()));
+            loopMediaService: provider.GetRequiredService<LoopMediaService>(),
+            audioMixer: provider.GetRequiredService<AudioMixerService>()));
         services.AddSingleton<PanelHostServer>(provider => new(
             provider.GetRequiredService<PanelClientSession>(),
             provider.GetRequiredService<IPanelTransport>().Listen(PanelChannelId.Control),

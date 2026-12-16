@@ -28,6 +28,7 @@ para requisitos, desenvolvimento e validação manual.
 - [Diagnóstico dos sensores de CPU](telemetry-cpu-sensors.md).
 - [Control Center](../windows/PanelOS.ControlCenter/README.md).
 - [GIF e vídeo em loop](loop-media.md): importação no PC, página Mídia e contrato aditivo.
+- [Mixer de áudio](audio-mixer.md): volume por programa, microfone, dispositivos e contrato aditivo.
 - [PanelDisplayDriver](../driver/PanelDisplayDriver/README.md).
 - [Driver WinUSB/AOA](../windows/PanelHost/Transport/Driver/README.md).
 

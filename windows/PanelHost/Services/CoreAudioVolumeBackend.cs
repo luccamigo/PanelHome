@@ -417,6 +417,12 @@ internal readonly struct PropertyKey
 {
     public readonly Guid FormatId;
     public readonly uint PropertyId;
+
+    public PropertyKey(Guid formatId, uint propertyId)
+    {
+        FormatId = formatId;
+        PropertyId = propertyId;
+    }
 }
 
 [ComImport]
@@ -453,7 +459,7 @@ internal interface IMMDeviceEnumerator
 }
 
 [ComImport]
-[Guid("0BD7A1BE-7A1A-44DB-8397-C0A9A43184A3")]
+[Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E")]
 [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 internal interface IMMDeviceCollection
 {
@@ -477,7 +483,7 @@ internal interface IMMDevice
         [MarshalAs(UnmanagedType.IUnknown)] out object activatedInterface);
 
     [PreserveSig]
-    int OpenPropertyStore(uint storageAccess, out IntPtr properties);
+    int OpenPropertyStore(uint storageAccess, out IPropertyStore properties);
 
     [PreserveSig]
     int GetId([MarshalAs(UnmanagedType.LPWStr)] out string id);

@@ -38,6 +38,8 @@ import com.panelos.panelhome.power.PowerOffDelay
 import com.panelos.panelhome.power.PowerSettings
 import com.panelos.panelhome.presentation.PanelViewModel
 import com.panelos.panelhome.ui.ambient.AmbientScreen
+import com.panelos.panelhome.ui.audio.AudioActions
+import com.panelos.panelhome.ui.audio.AudioScreen
 import com.panelos.panelhome.ui.ambient.rememberAmbientDateTime
 import com.panelos.panelhome.ui.components.rememberCurrentTimeMillis
 import com.panelos.panelhome.ui.components.rememberPanelDateTime
@@ -91,6 +93,7 @@ internal fun PanelApp(
         hasComputer = chartsOn || processesOn,
         hasAlerts = integrations.noticesAvailable && monitoring.preferences.noticesPage,
         hasMedia = loopMedia.hasPage,
+        hasAudio = uiState.audioMixer.negotiated && monitoring.preferences.audioPage,
     )
     var requestedPage by remember { mutableStateOf<Int?>(null) }
     var computerTab by remember { mutableStateOf(ComputerTab.CHARTS) }
@@ -98,11 +101,26 @@ internal fun PanelApp(
         streamDeck.pages.forEachIndexed { index, page -> put(page.id, index + 1) }
         layout.computerPage?.let { put("computer", it); put("processes", it) }
         layout.alertsPage?.let { put("notices", it) }
+        layout.audioPage?.let { put("audio", it) }
     }
     val pageNames = pageRoutes.mapValues { (key, _) -> when (key) {
-        "computer" -> "Computador"; "processes" -> "Processos"; "notices" -> "Avisos"
+        "computer" -> "Computador"; "processes" -> "Processos"; "notices" -> "Avisos"; "audio" -> "Áudio"
         else -> streamDeck.pages.find { it.id == key }?.name ?: key
     } }
+    val audioActions = remember(viewModel) {
+        AudioActions(
+            onMasterVolume = viewModel::setVolume,
+            onMasterVolumeFinished = viewModel::finishVolumeChange,
+            onMasterMute = viewModel::toggleVolumeMute,
+            onAppVolume = viewModel::setAppVolume,
+            onAppVolumeFinished = viewModel::finishAppVolumeChange,
+            onAppMute = viewModel::toggleAppMute,
+            onMicrophoneMute = viewModel::toggleMicrophoneMute,
+            onTalkMode = viewModel::setTalkMode,
+            onTalk = viewModel::setTalking,
+            onDevice = viewModel::selectAudioDevice,
+        )
+    }
     val navigate: (String) -> Unit = { key ->
         if (key == "processes") computerTab = ComputerTab.PROCESSES else if (key == "computer") computerTab = ComputerTab.CHARTS
         pageRoutes[key]?.let { requestedPage = it; viewModel.returnToDashboard(); viewModel.dismissNoticeBanner() }
@@ -167,6 +185,7 @@ internal fun PanelApp(
                                 }
                             }
                             page == layout.alertsPage -> PageTitle(stringResource(R.string.nav_alerts))
+                            page == layout.audioPage -> PageTitle(stringResource(R.string.nav_audio))
                             layout.isShortcutsPage(page) -> PageTitle(stringResource(R.string.streamdeck_title)) {
                                 if (streamDeck.pages.size > 1) {
                                     PageChips(
@@ -221,6 +240,10 @@ internal fun PanelApp(
                     } else if (page == layout.alertsPage) {
                         if (visible) NoticesScreen(integrations, uiState.connectionStatus, pageNames,
                             viewModel::markNoticesSeen, navigate, onRetryConnection, viewModel::openSettings)
+                    } else if (page == layout.audioPage) {
+                        // Composed only while it is the current page: leaving it lets go of the talk button.
+                        if (visible) AudioScreen(uiState.audioMixer.mixer, uiState.panelData.volume, uiState.connectionStatus,
+                            audioActions, onRetryConnection, viewModel::openSettings)
                     } else if (streamDeckIndex != null) {
                         if (streamDeckPage == null) {
                             StreamDeckEmptyScreen()

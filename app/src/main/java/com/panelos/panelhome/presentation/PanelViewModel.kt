@@ -102,6 +102,13 @@ class PanelViewModel(
     fun dismissNoticeBanner() { session?.dismissNoticeBanner() }
     fun permissionShown(requestId: String) { session?.permissionShown(requestId) }
     fun respondToPermission(requestId: String, decision: String) { session?.respondToPermission(requestId, decision) }
+    fun setAppVolume(id: String, volumePercent: Int) { session?.setAppVolume(id, volumePercent) }
+    fun finishAppVolumeChange(id: String, volumePercent: Int) { session?.finishAppVolumeChange(id, volumePercent) }
+    fun toggleAppMute(id: String) { session?.toggleAppMute(id) }
+    fun selectAudioDevice(id: String) { session?.selectAudioDevice(id) }
+    fun toggleMicrophoneMute() { session?.toggleMicrophoneMute() }
+    fun setTalkMode(enabled: Boolean) { session?.setTalkMode(enabled) }
+    fun setTalking(talking: Boolean) { session?.setTalking(talking) }
 
     override fun onCleared() {
         detachSession()

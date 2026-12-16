@@ -343,6 +343,15 @@ public sealed record CommandMessage
     [JsonPropertyName("offset")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? Offset { get; init; }
+
+    /// <summary>App or device an <c>audio_mixer.*</c> command acts on.</summary>
+    [JsonPropertyName("targetId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TargetId { get; init; }
+
+    [JsonPropertyName("enabled")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Enabled { get; init; }
 }
 
 /// <summary>

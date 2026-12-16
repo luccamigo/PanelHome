@@ -104,11 +104,14 @@ object PanelProtocolJson {
                     (message.command as? StreamDeckIconsRequestCommand)?.let { command ->
                         put("iconIds", JSONArray(command.iconIds))
                     }
+                    (message.command as? AudioMixerCommand)?.let { AudioMixerJson.encode(json, it) }
                     (message.command as? LoopMediaRequestCommand)?.let { command ->
                         put("mediaId", command.mediaId)
                         put("offset", command.offset)
                     }
                 }
+
+            is AudioMixerStateMessage -> AudioMixerJson.encode(json, message)
 
             is StreamDeckLayoutMessage -> json
                 .put("revision", message.revision)
@@ -304,7 +307,8 @@ object PanelProtocolJson {
                                 },
                                 offset = json.getIntegerIn("offset", 0..Int.MAX_VALUE),
                             )
-                            else -> TouchCommandAction.fromWireValue(commandName)?.let { action ->
+                            else -> AudioMixerJson.decodeCommand(commandName, json)
+                                ?: TouchCommandAction.fromWireValue(commandName)?.let { action ->
                                 TouchCommand(
                                     action = action,
                                     pointerId = json.getInt("pointerId"),
@@ -359,6 +363,8 @@ object PanelProtocolJson {
 
                 PanelMessageType.LOOP_MEDIA_STATE -> rejectingInvalid { decodeLoopMediaState(json) }
                 PanelMessageType.LOOP_MEDIA_CHUNK -> rejectingInvalid { decodeLoopMediaChunk(json) }
+
+                PanelMessageType.AUDIO_MIXER_STATE -> rejectingInvalid { AudioMixerJson.decodeState(json) }
 
                 PanelMessageType.PING -> PingMessage
                 PanelMessageType.PONG -> PongMessage
@@ -458,11 +464,11 @@ object PanelProtocolJson {
         if (it < 0) throw JSONException("$name must be nonnegative")
     }
 
-    /** loop_media.* content errors drop the message; the session stays up. */
+    /** loop_media.* and audio_mixer.* content errors drop the message; the session stays up. */
     private inline fun <T> rejectingInvalid(block: () -> T): T = try {
         block()
     } catch (error: JSONException) {
-        throw PanelMessageRejectedException("Invalid loop_media message: ${error.message}", error)
+        throw PanelMessageRejectedException("Invalid message content: ${error.message}", error)
     }
 
     private fun decodeLoopMediaState(json: JSONObject): LoopMediaStateMessage {

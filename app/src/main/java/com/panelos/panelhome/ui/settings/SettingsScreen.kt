@@ -126,6 +126,10 @@ internal fun SettingsScreen(
                                 monitoring.preferences.noticesPage,
                                 { onMonitoringPreferences(monitoring.preferences.copy(noticesPage = it)) })
                             Separator()
+                            SettingSwitchRow("Página Áudio", "Volume de cada programa, microfone e dispositivos de som do PC.",
+                                monitoring.preferences.audioPage,
+                                { onMonitoringPreferences(monitoring.preferences.copy(audioPage = it)) })
+                            Separator()
                             SettingSwitchRow("Mostrar avisos no modo Desktop", "Informação e sucesso aparecem como uma fita sem capturar toque.",
                                 monitoring.preferences.noticesOnDesktop,
                                 { onMonitoringPreferences(monitoring.preferences.copy(noticesOnDesktop = it)) })
