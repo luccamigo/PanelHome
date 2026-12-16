@@ -13,7 +13,11 @@ public sealed class AiUsageTests
     private static readonly DateTimeOffset Now = new(2026, 12, 16, 12, 0, 0, TimeSpan.Zero);
     private static readonly long Unix = Now.ToUnixTimeSeconds();
 
-    private sealed class FixedTime : TimeProvider { public override DateTimeOffset GetUtcNow() => Now; }
+    private sealed class FixedTime : TimeProvider
+    {
+        public DateTimeOffset Value = Now;
+        public override DateTimeOffset GetUtcNow() => Value;
+    }
 
     private string _root = "";
     private string Claude => Path.Combine(_root, "statusline", "usage.json");
@@ -28,8 +32,8 @@ public sealed class AiUsageTests
     [TestCleanup]
     public void Cleanup() => Directory.Delete(_root, true);
 
-    private AiUsageService Service() =>
-        new(new(Path.Combine(_root, "sessions"), Claude, Path.Combine(_root, "projects")), new FixedTime());
+    private AiUsageService Service(TimeProvider? time = null) =>
+        new(new(Path.Combine(_root, "sessions"), Claude, Path.Combine(_root, "projects")), time ?? new FixedTime());
     private AiUsageToolMessage Tool(string id) => Service().Read().Tools.Single(tool => tool.Id == id);
 
     private static string Quota(DateTimeOffset at, double used, long resetsAt, string limit = "\"codex\"", string type = "event_msg") =>
@@ -294,6 +298,46 @@ public sealed class AiUsageTests
             await Report(Now, Window(5, Unix + 900), null);
             CollectionAssert.AreEqual(new double[] { 5 }, Stored());
         }
+    }
+
+    [TestMethod]
+    public void A_window_that_ends_too_late_never_reaches_the_tablet()
+    {
+        var late = Unix + 60 * 86400;
+        File.WriteAllText(Claude, $$"""{"ReadAt":{{Unix}},"Windows":[{"Minutes":300,"UsedPercent":90,"ResetsAt":{{late}}},{"Minutes":10080,"UsedPercent":12,"ResetsAt":{{Unix + 900}}}]}""");
+        Assert.AreEqual(10080, Tool("claude").Windows.Single().Minutes);
+        Rollout("a", Now, Quota(Now, 50, late));
+        Assert.AreEqual(AiUsageStatus.Waiting, Tool("codex").Status);
+    }
+
+    [TestMethod]
+    public void A_reading_taken_with_the_clock_ahead_is_dropped_when_the_clock_is_corrected()
+    {
+        var time = new FixedTime { Value = Now.AddDays(10) };
+        var service = Service(time);
+        Rollout("a", Now.AddDays(10), Quota(Now.AddDays(10), 80, Unix + 10 * 86400 + 900));
+        Assert.AreEqual(80, service.Read().Tools[0].Windows[0].UsedPercent);
+        time.Value = Now;
+        Assert.AreEqual(AiUsageStatus.Waiting, service.Read().Tools[0].Status);
+        Rollout("b", Now, Quota(Now, 7, Unix + 900));
+        Assert.AreEqual(7, service.Read().Tools[0].Windows[0].UsedPercent);
+    }
+
+    [TestMethod]
+    public void A_failed_turn_off_stays_on_everywhere()
+    {
+        var (_, usage, settings, folder) = Installers();
+        File.WriteAllText(settings, "{\"keep\":1}");
+        usage.Install(usage.Preview());
+        var before = File.ReadAllText(settings);
+        using (new FileStream(settings, FileMode.Open, FileAccess.Read, FileShare.Read))
+            try { usage.Remove(usage.PreviewRemoval()); Assert.Fail("Reported off"); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+        Assert.IsTrue(usage.Status().Installed);
+        Assert.AreEqual(before, File.ReadAllText(settings));
+        Assert.IsNotNull(ClaudeUsageFile.Read(Path.Combine(folder, "usage.json")));
+        usage.Remove(usage.PreviewRemoval());
+        Assert.AreEqual("{\"keep\":1}", File.ReadAllText(settings));
     }
 
     private static readonly string[] Names = ["exe", "dll", "deps.json", "runtimeconfig.json"];

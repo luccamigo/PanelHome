@@ -166,18 +166,27 @@ public sealed class ClaudeHookInstaller(string settingsPath, string hookExecutab
         if (preview != actual) throw new IOException("O arquivo mudou. Confira novamente antes de remover.");
         // First, and not swallowed: if the state cannot go, nothing changes and the user can try again.
         _entry.DeleteState(InstallDirectory);
-        if (actual.Mode == "restore_backup")
+        try
         {
-            if (manifest.Existed) AtomicWrite(SettingsPath, File.ReadAllBytes(manifest.BackupPath));
-            else if (File.Exists(SettingsPath)) File.Delete(SettingsPath);
+            if (actual.Mode == "restore_backup")
+            {
+                if (manifest.Existed) AtomicWrite(SettingsPath, File.ReadAllBytes(manifest.BackupPath));
+                else if (File.Exists(SettingsPath)) File.Delete(SettingsPath);
+            }
+            else if (File.Exists(SettingsPath))
+            {
+                var root = ReadRoot(File.ReadAllBytes(SettingsPath));
+                _entry.Remove(root, manifest.Command);
+                AtomicWrite(SettingsPath, Encoding.UTF8.GetBytes(root.ToJsonString(JsonOptions) + "\n"));
+            }
+            File.Delete(ManifestPath);
         }
-        else if (File.Exists(SettingsPath))
+        catch
         {
-            var root = ReadRoot(File.ReadAllBytes(SettingsPath));
-            _entry.Remove(root, manifest.Command);
-            AtomicWrite(SettingsPath, Encoding.UTF8.GetBytes(root.ToJsonString(JsonOptions) + "\n"));
+            // Still installed: the Control Center and the tablet must say the same.
+            _entry.CreateState(InstallDirectory);
+            throw;
         }
-        File.Delete(ManifestPath);
         // Delete only the copies this installer wrote and that are still unchanged; anything else in the folder stays.
         RemoveCopies((manifest.Files ?? []).Where(x => FileNames.Contains(x.Key) && File.Exists(Path.Combine(InstallDirectory, x.Key)) &&
             Hash(File.ReadAllBytes(Path.Combine(InstallDirectory, x.Key))) == x.Value).Select(x => Path.Combine(InstallDirectory, x.Key)));

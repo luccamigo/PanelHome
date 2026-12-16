@@ -65,7 +65,7 @@ internal sealed class AiUsageService(AiUsageSources sources, TimeProvider? time 
             ? CountActive(Directory.EnumerateDirectories(sources.ClaudeProjects)
                 .SelectMany(project => Directory.EnumerateFiles(project, "*.jsonl")).Select(File.GetLastWriteTimeUtc))
             : 0;
-        return Tool(active, ClaudeUsageFile.IsReadTime(usage.ReadAt, Now) && usage.Windows.Count > 0 ? new(usage.ReadAt, usage.Windows) : null);
+        return Tool(active, new(usage.ReadAt, usage.Windows));
     }
 
     private AiUsageToolMessage ReadCodex()
@@ -76,7 +76,8 @@ internal sealed class AiUsageService(AiUsageSources sources, TimeProvider? time 
             .Select(path => (Path: path, WrittenAt: File.GetLastWriteTimeUtc(path)))
             .OrderByDescending(file => file.WrittenAt).ToList();
         var cache = new Dictionary<string, Cached>(StringComparer.OrdinalIgnoreCase);
-        var latest = _codexLatest;
+        // Checked again: a reading taken while the clock was ahead must not outlive the correction.
+        var latest = _codexLatest is { } kept && ClaudeUsageFile.IsReadTime(kept.ReadAt, Now) ? kept : null;
         foreach (var (path, writtenAt) in files.Take(MaximumFilesRead))
         {
             // No line can be newer than its file, so older files cannot win.
@@ -90,7 +91,7 @@ internal sealed class AiUsageService(AiUsageSources sources, TimeProvider? time 
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException) { continue; }
             cache[path] = entry;
-            if (entry.Reading is { } reading && (latest is null || reading.ReadAt > latest.ReadAt)) latest = reading;
+            if (entry.Reading is { } reading && ClaudeUsageFile.IsReadTime(reading.ReadAt, Now) && (latest is null || reading.ReadAt > latest.ReadAt)) latest = reading;
         }
         _codexCache = cache;
         _codexLatest = latest;
@@ -105,14 +106,17 @@ internal sealed class AiUsageService(AiUsageSources sources, TimeProvider? time 
 
     private AiUsageToolMessage Tool(int activeSessions, Reading? reading)
     {
-        if (reading is null) return new() { Status = AiUsageStatus.Waiting, ActiveSessions = activeSessions };
         var now = Now;
+        // The only way out to the tablet, which refuses the whole message over one impossible date.
+        var windows = reading is not null && ClaudeUsageFile.IsReadTime(reading.ReadAt, now)
+            ? reading.Windows.Where(window => ClaudeUsageFile.EndsInTime(window, now)).Take(AiUsageProtocolLimits.MaximumWindows).ToList() : [];
+        if (reading is null || windows.Count == 0) return new() { Status = AiUsageStatus.Waiting, ActiveSessions = activeSessions };
         return new()
         {
             Status = AiUsageStatus.Ready,
             ActiveSessions = activeSessions,
             ReadAt = reading.ReadAt,
-            Windows = reading.Windows.Take(AiUsageProtocolLimits.MaximumWindows).Select(window => new AiUsageWindowMessage
+            Windows = windows.Select(window => new AiUsageWindowMessage
             {
                 Minutes = window.Minutes,
                 UsedPercent = (int)Math.Round(window.UsedPercent, MidpointRounding.AwayFromZero),

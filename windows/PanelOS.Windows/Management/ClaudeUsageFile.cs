@@ -79,7 +79,7 @@ public static class ClaudeUsageFile
     /// <summary>A day of slack for a clock that was wrong.</summary>
     public static bool IsReadTime(long readAt, long now) => readAt > 0 && readAt <= now + StaleSeconds;
     /// <summary>No window ends later than its own length from now.</summary>
-    private static bool EndsInTime(AiUsageWindow window, long now) => window.ResetsAt <= now + window.Minutes * 60L + StaleSeconds;
+    public static bool EndsInTime(AiUsageWindow window, long now) => window.ResetsAt <= now + window.Minutes * 60L + StaleSeconds;
 
     /// <summary>The status line itself: keeps the quota and prints it. Never fails and never prints an error.</summary>
     public static async Task RunStatusLineAsync(TextReader input, TextWriter output, string path, DateTimeOffset now)

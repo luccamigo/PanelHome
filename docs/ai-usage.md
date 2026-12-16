@@ -32,6 +32,8 @@ Desligar apaga primeiro `usage.json` e depois tira a entrada e as cópias. Se o 
 
 ## Limites conhecidos
 
+- Se o PC desligar no meio da gravação, a última cota do Claude se perde e a página espera a próxima leitura.
+- Uma renovação mais distante que a duração da janela, com um dia de folga, é tratada como sem leitura.
 - Se você juntar outro comando à linha de status do PanelOS, desligar mantém a sua linha, mas ela passa a chamar um programa que foi apagado.
 - Do Codex, o Host olha os oito arquivos de sessão mais recentes e conserva a última cota encontrada. Logo depois de iniciar, se nenhum deles tiver cota, a página espera a próxima leitura.
 - O Claude Code só informa a cota em assinaturas Pro e Max, depois da primeira resposta da sessão.
