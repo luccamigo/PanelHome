@@ -16,6 +16,10 @@ concurrency:
   group: release-${{ github.ref_name }}
   cancel-in-progress: false
 
+# O MSBuild le esta variavel: a build para se um projeto .NET sair dos packages.lock.json versionados.
+env:
+  PanelRequirePinnedPackages: 'true'
+
 jobs:
   test-android:
     runs-on: ubuntu-latest

@@ -1,0 +1,14 @@
+<Project>
+
+  <!--
+    Published builds and CI set PanelRequirePinnedPackages=true. A stray property or environment
+    variable can then neither turn the locked restore off nor swap the sensor library.
+  -->
+  <Target Name="RequirePinnedPackages"
+          BeforeTargets="CollectPackageReferences;BeforeBuild"
+          Condition="'$(PanelRequirePinnedPackages)' == 'true'">
+    <Error Condition="'$(PanelPinnedRestore)' != 'true' or '$(RestoreLockedMode)' != 'true' or '$(LibreHardwareMonitorLibVersion)' != '$(PanelShippedLibreHardwareMonitorLibVersion)'"
+           Text="This build must use the committed packages.lock.json: LibreHardwareMonitorLib $(LibreHardwareMonitorLibVersion) (shipped $(PanelShippedLibreHardwareMonitorLibVersion)), RestoreLockedMode=$(RestoreLockedMode)." />
+  </Target>
+
+</Project>

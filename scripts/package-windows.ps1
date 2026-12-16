@@ -37,7 +37,7 @@ try {
     }
 
     foreach ($component in @('PanelOS.ControlCenter', 'PanelHost')) {
-        dotnet build "windows/$component/$component.csproj" -c Release
+        dotnet build "windows/$component/$component.csproj" -c Release -p:PanelRequirePinnedPackages=true
         if ($LASTEXITCODE -ne 0) { throw "Release build failed for $component." }
 
         $buildDirectory = Join-Path $repo "windows\$component\bin\Release\net8.0-windows10.0.19041.0"

@@ -20,6 +20,9 @@ junto, a restauração ou o build para com erro. **Não contorne o erro**: confi
 dotnet restore windows\PanelOS.sln -p:RestoreLockedMode=false --force-evaluate
 ```
 
+O `nuget.config` da raiz só aceita pacotes do nuget.org, mesmo que o PC tenha outras fontes. No GitHub Actions e no
+empacotamento, `PanelRequirePinnedPackages=true` proíbe desligar o modo travado ou trocar a versão da biblioteca de sensores.
+
 **Android (Gradle)**: `gradle/verification-metadata.xml`, com SHA-256. Depois de trocar uma versão de propósito:
 
 ```powershell
