@@ -193,7 +193,8 @@ drop with a broken stream. Comparison is wrap-safe (`(int)(seq - previous)`).
 | Frame tagged for another session | dropped, `staleFramesDropped++`, session unaffected |
 | Stale FIN | dropped; the current channel stays open |
 | Stale DATA for an unopened channel | dropped before it can reach the dispatch that used to be fatal |
-| DATA before OPEN **in the current session** | still a protocol violation and still fatal |
+| DATA for a channel never opened **in the current session** | still a protocol violation and still fatal |
+| DATA for a channel opened and already closed in the current session | dropped, `staleFramesDropped++`; the peer sent it before seeing the FIN |
 | HELLO for another session | supersedes (see above) |
 | HELLO for the current session | idempotent; re-acknowledged, nothing torn down |
 | Duplicate OPEN in the current session | replaces the channel and completes the previous stream with an explicit disconnect |

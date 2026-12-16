@@ -65,6 +65,9 @@ internal class MultiplexedTransportSession(
     private val rxSequences = IntArray(MAX_CHANNEL_ID + 1)
     private val rxSeen = BooleanArray(MAX_CHANNEL_ID + 1)
 
+    /** Channels opened by either side in this session; guarded by [channels]. */
+    private val everOpened = BooleanArray(MAX_CHANNEL_ID + 1)
+
     /** Owned by the writer thread only. */
     private val headerScratch = ByteArray(PlmxFrame.HEADER_SIZE)
     private val frameScratch = ByteArray(PlmxFrame.HEADER_SIZE + fragment)
@@ -133,6 +136,7 @@ internal class MultiplexedTransportSession(
             }
             MuxConnection(channel).also {
                 check(channels.putIfAbsent(channel, it) == null) { "$channel is already open" }
+                everOpened[channel.id] = true
                 if (limits.wifi) wifiStreams.add(it)
             }
         }
@@ -414,6 +418,7 @@ internal class MultiplexedTransportSession(
             it.finish(TransportDisconnectedException("The transport session was superseded"))
         }
         channels.clear()
+        synchronized(channels) { everOpened.fill(false) }
         // Only receive state resets. Transmit sequences keep climbing because
         // the writer thread owns them and the new peer has no expectation yet.
         rxSeen.fill(false)
@@ -523,6 +528,7 @@ internal class MultiplexedTransportSession(
                     existing?.finish(TransportDisconnectedException("Logical channel was replaced"))
                     val opened = MuxConnection(header.channel)
                     channels[header.channel] = opened
+                    everOpened[header.channel.id] = true
                     if (limits.wifi) wifiStreams.add(opened)
                 }
                 false
@@ -534,7 +540,14 @@ internal class MultiplexedTransportSession(
             }
             PlmxFrameType.DATA -> {
                 val connection = channels[header.channel]
-                    ?: throw TransportProtocolException("Data arrived for unopened ${header.channel}")
+                if (connection == null) {
+                    if (!synchronized(channels) { everOpened[header.channel.id] }) {
+                        throw TransportProtocolException("Data arrived for unopened ${header.channel}")
+                    }
+                    // Sent before the peer saw our FIN. Closing one channel must not cost the cable session.
+                    metrics.staleFrameDropped()
+                    return false
+                }
                 if (connection.receive(payload)) {
                     true
                 } else {

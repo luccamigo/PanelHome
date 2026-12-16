@@ -64,6 +64,9 @@ internal sealed class MultiplexedTransportSession : IAsyncDisposable
         });
     private readonly Dictionary<PanelChannelId, LogicalChannelStream> _channels = new();
     private readonly HashSet<LogicalChannelStream> _wifiStreams = [];
+
+    /// <summary>Channels opened by either side in this session; guarded by <see cref="_channelLock"/>.</summary>
+    private readonly HashSet<PanelChannelId> _everOpened = [];
     private readonly Dictionary<PanelChannelId, Channel<LogicalChannelStream>> _acceptedChannels;
     private readonly object _channelLock = new();
     private readonly SemaphoreSlim _writeReady = new(0);
@@ -73,6 +76,7 @@ internal sealed class MultiplexedTransportSession : IAsyncDisposable
     private int _videoDepth;
     private int _started;
     private int _failed;
+    private long _framesReceived;
     private PlmxSessionState _state = PlmxSessionState.Disconnected;
 
     private const byte MaximumChannelId = (byte)PanelChannelId.Audio;
@@ -116,6 +120,9 @@ internal sealed class MultiplexedTransportSession : IAsyncDisposable
     internal long CarrierLiveBytes => _budget.LiveBytes;
     public PlmxSessionId SessionId { get; private set; }
     public PlmxSessionState State => _state;
+
+    /// <summary>Grows with every frame from the peer; a value that stops growing means a silent peer.</summary>
+    public long FramesReceived => Volatile.Read(ref _framesReceived);
     public PanelTransportCapabilities Capabilities =>
         PanelTransportCapabilities.Multiplexing |
         PanelTransportCapabilities.ControlPriority |
@@ -138,6 +145,7 @@ internal sealed class MultiplexedTransportSession : IAsyncDisposable
             if (_channels.ContainsKey(channel)) throw new InvalidOperationException($"Channel {channel} is already open.");
             stream = new LogicalChannelStream(this, channel);
             _channels[channel] = stream;
+            _everOpened.Add(channel);
         }
         await EnqueueAsync(channel, ReadOnlyMemory<byte>.Empty, PlmxFrameType.Open, cancellationToken).ConfigureAwait(false);
         return stream;
@@ -440,6 +448,7 @@ internal sealed class MultiplexedTransportSession : IAsyncDisposable
                 {
                     await _reader.ReadExactlyAsync(payload.Memory, cancellationToken).ConfigureAwait(false);
                     _profile.FrameReceived();
+                    Interlocked.Increment(ref _framesReceived);
                     // A HELLO is checked before the session filter, because by
                     // definition it carries a tag this session does not have yet.
                     if (!_limits.IsWifi && _role == PlmxRole.Accessory &&
@@ -538,6 +547,7 @@ internal sealed class MultiplexedTransportSession : IAsyncDisposable
             foreach (var stream in _channels.Values)
                 stream.Complete(new PanelTransportDisconnectedException("The transport session was superseded."));
             _channels.Clear();
+            _everOpened.Clear();
         }
         foreach (var accepted in _acceptedChannels.Values)
         {
@@ -640,6 +650,7 @@ internal sealed class MultiplexedTransportSession : IAsyncDisposable
                         previous?.Complete(new PanelTransportDisconnectedException("Logical channel was replaced."));
                         opened = new LogicalChannelStream(this, header.Channel);
                         _channels[header.Channel] = opened;
+                        _everOpened.Add(header.Channel);
                     }
                 }
                 if (opened is null)
@@ -664,11 +675,17 @@ internal sealed class MultiplexedTransportSession : IAsyncDisposable
             }
             case PlmxFrameType.Data:
             {
-                LogicalChannelStream stream;
+                LogicalChannelStream? stream;
                 lock (_channelLock)
                 {
-                    if (!_channels.TryGetValue(header.Channel, out stream!))
+                    if (!_channels.TryGetValue(header.Channel, out stream) && !_everOpened.Contains(header.Channel))
                         throw new InvalidDataException($"Data arrived for unopened channel {header.Channel}.");
+                }
+                if (stream is null)
+                {
+                    // Sent before the peer saw our FIN. Closing one channel must not cost the cable session.
+                    _metrics.StaleFrameDropped();
+                    return false;
                 }
                 await stream.ReceiveAsync(payload, cancellationToken).ConfigureAwait(false);
                 return true;

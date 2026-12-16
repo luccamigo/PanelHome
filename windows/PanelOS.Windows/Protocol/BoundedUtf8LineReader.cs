@@ -83,6 +83,8 @@ public sealed class BoundedUtf8LineReader
             }
 
             _bufferOffset = 0;
+            // A read that fails must leave an empty buffer, not the bytes already delivered.
+            _bufferCount = 0;
             _bufferCount = await _stream.ReadAsync(
                     _readBuffer.AsMemory(),
                     cancellationToken)

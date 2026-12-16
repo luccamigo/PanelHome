@@ -372,6 +372,14 @@ lista do passo 5 antes de rodar os outros quatro.
   lugar. Esperado: `superseded=host_restart carrier=preserved`, sem
   `descriptorClose`. Este teste **não conta** para os 5 ciclos de cabo.
 
+## Tablet em silêncio com o cabo no lugar
+
+Se o tablet encerra a sessão sem o cabo sair, o Windows não percebe nada e o
+Android mantém o accessory ocupado até que a leitura bloqueada receba algum byte.
+Cada lado esperaria o outro para sempre. Por isso o PanelHost, enquanto espera o
+canal de controle, encerra a sessão após 20 s sem receber nenhum frame e abre
+outra: o novo HELLO libera a leitura antiga e o tablet reabre o accessory.
+
 ## Onde está o quê
 
 | Arquivo | Papel |

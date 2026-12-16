@@ -83,4 +83,26 @@ public sealed class BoundedUtf8LineReaderTests
         }
         Assert.IsNull(await reader.ReadLineAsync(default));
     }
+
+    [TestMethod]
+    public async Task A_failed_read_never_repeats_bytes_already_delivered()
+    {
+        await using var stream = new ScriptedStream("{}\n", null, "[]\n");
+        var reader = new BoundedUtf8LineReader(stream);
+
+        Assert.AreEqual("{}", await reader.ReadLineAsync(default));
+        await Assert.ThrowsExceptionAsync<TimeoutException>(async () => await reader.ReadLineAsync(default));
+        Assert.AreEqual("[]", await reader.ReadLineAsync(default));
+    }
+
+    private sealed class ScriptedStream(params string?[] chunks) : MemoryStream
+    {
+        private int _next;
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            var chunk = chunks[_next++] ?? throw new TimeoutException();
+            return ValueTask.FromResult(Encoding.UTF8.GetBytes(chunk, buffer.Span));
+        }
+    }
 }

@@ -3,8 +3,11 @@ package com.panelos.panelhome.data.connection
 import com.panelos.panelhome.domain.protocol.PanelProtocolException
 import java.io.ByteArrayInputStream
 import java.io.EOFException
+import java.io.InputStream
+import java.net.SocketTimeoutException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class BoundedUtf8LineReaderTest {
@@ -77,5 +80,23 @@ class BoundedUtf8LineReaderTest {
 
         repeat(10_000) { assertEquals("{}", reader.readLine()) }
         assertNull(reader.readLine())
+    }
+
+    /** The tail of a long message arrives alone; repeating it would look like a corrupt message. */
+    @Test
+    fun aReadTimeoutNeverRepeatsBytesAlreadyDelivered() {
+        val chunks = ArrayDeque(listOf("{\"a\":", "1}\n", null, "{}\n"))
+        val reader = BoundedUtf8LineReader(object : InputStream() {
+            override fun read(): Int = throw UnsupportedOperationException()
+            override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                val chunk = (chunks.removeFirst() ?: throw SocketTimeoutException()).toByteArray()
+                chunk.copyInto(buffer, offset)
+                return chunk.size
+            }
+        })
+
+        assertEquals("{\"a\":1}", reader.readLine())
+        assertThrows(SocketTimeoutException::class.java) { reader.readLine() }
+        assertEquals("{}", reader.readLine())
     }
 }

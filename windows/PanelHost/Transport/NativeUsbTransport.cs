@@ -16,6 +16,8 @@ internal sealed class NativeUsbTransport : IPanelTransport
 {
     private static readonly TimeSpan MinimumReconnectDelay = TimeSpan.FromMilliseconds(250);
     private static readonly TimeSpan MaximumReconnectDelay = TimeSpan.FromSeconds(4);
+    private static readonly TimeSpan DefaultSilentSessionLimit = TimeSpan.FromSeconds(20);
+    private readonly TimeSpan _silentSessionLimit;
     private readonly string? _devicePath;
     private readonly TextWriter _log;
     private readonly NativeUsbTransportOptions _options;
@@ -30,8 +32,10 @@ internal sealed class NativeUsbTransport : IPanelTransport
         string? devicePath = null,
         TextWriter? log = null,
         Func<CancellationToken, ValueTask<Stream>>? openStream = null,
-        NativeUsbTransportOptions? options = null)
+        NativeUsbTransportOptions? options = null,
+        TimeSpan? silentSessionLimit = null)
     {
+        _silentSessionLimit = silentSessionLimit ?? DefaultSilentSessionLimit;
         _devicePath = devicePath;
         _log = log ?? Console.Out;
         _options = options ?? NativeUsbTransportOptions.FromEnvironment();
@@ -64,7 +68,9 @@ internal sealed class NativeUsbTransport : IPanelTransport
             var (session, generation) = await GetOrCreateSessionAsync(linked.Token).ConfigureAwait(false);
             try
             {
-                var stream = await session.AcceptChannelAsync(channel, linked.Token).ConfigureAwait(false);
+                var stream = channel == PanelChannelId.Control
+                    ? await AcceptControlAsync(session, linked.Token).ConfigureAwait(false)
+                    : await session.AcceptChannelAsync(channel, linked.Token).ConfigureAwait(false);
                 return new StreamPanelConnection(channel, stream, Name, ownsStream: true);
             }
             catch (Exception exception) when (exception is IOException or ChannelClosedException)
@@ -72,6 +78,32 @@ internal sealed class NativeUsbTransport : IPanelTransport
                 await InvalidateAsync(session, generation).ConfigureAwait(false);
                 Metrics.Reconnected();
                 _log.WriteLine($"[Transport] USB disconnected; reconnecting session: {exception.Message}");
+            }
+        }
+    }
+
+    /// <summary>
+    /// A tablet that abandons its side with the cable in place looks healthy from
+    /// here, yet Android keeps the accessory busy until its blocked read receives
+    /// something. Silence therefore ends the session: the next one sends a HELLO,
+    /// which releases that read and lets the tablet open the accessory again.
+    /// </summary>
+    private async ValueTask<Stream> AcceptControlAsync(
+        MultiplexedTransportSession session, CancellationToken cancellationToken)
+    {
+        while (true)
+        {
+            var framesBefore = session.FramesReceived;
+            using var silence = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            silence.CancelAfter(_silentSessionLimit);
+            try
+            {
+                return await session.AcceptChannelAsync(PanelChannelId.Control, silence.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                if (session.FramesReceived == framesBefore)
+                    throw new IOException($"The tablet sent nothing for {_silentSessionLimit.TotalSeconds:0.#} s.");
             }
         }
     }

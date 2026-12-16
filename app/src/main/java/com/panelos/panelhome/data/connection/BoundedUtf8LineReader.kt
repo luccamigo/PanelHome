@@ -47,6 +47,8 @@ internal class BoundedUtf8LineReader(
             }
 
             bufferOffset = 0
+            // A read that times out must leave an empty buffer, not the bytes already delivered.
+            bufferCount = 0
             bufferCount = input.read(readBuffer)
             if (bufferCount >= 0) continue
             if (line.size() == 0) return null

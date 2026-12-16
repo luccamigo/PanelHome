@@ -1,4 +1,5 @@
-﻿using System.Text.Json;
+﻿using System.Diagnostics;
+using System.Text.Json;
 using System.Threading.Channels;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -23,6 +24,7 @@ namespace PanelHost.Server;
 internal sealed class PanelClientSession
 {
     private const int AudioMixerCommandCapacity = 64;
+    private static readonly TimeSpan SlowTelemetryTick = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan HandshakeTimeout = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan TelemetryInterval = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan AiUsageInterval = TimeSpan.FromSeconds(15);
@@ -1354,15 +1356,24 @@ internal sealed class PanelClientSession
         fps?.Start();
         while (!cancellationToken.IsCancellationRequested)
         {
+            var started = Stopwatch.GetTimestamp();
             await connection.WriteAsync(
                 _telemetryService.CurrentSnapshot with { Fps = fps?.Sample() },
                 cancellationToken);
+            var afterTelemetry = Stopwatch.GetTimestamp();
             if (computer is not null)
                 foreach (var sample in computer.Sample())
                     await connection.WriteAsync(sample is ProcessesMessage processList
                         ? processList with { TerminateEnabled = _termination?.Enabled == true } : sample, cancellationToken);
+            var afterComputer = Stopwatch.GetTimestamp();
             if (supportsNotices) await connection.WriteAsync(_notices!.Snapshot(), cancellationToken);
             if (supportsPermissions) await connection.WriteAsync(_permissions!.Snapshot(), cancellationToken);
+            if (Stopwatch.GetElapsedTime(started) > SlowTelemetryTick)
+                _logger.LogWarning(
+                    "Slow telemetry tick; telemetryMs={Telemetry:0} computerMs={Computer:0} noticesMs={Notices:0}",
+                    Stopwatch.GetElapsedTime(started, afterTelemetry).TotalMilliseconds,
+                    Stopwatch.GetElapsedTime(afterTelemetry, afterComputer).TotalMilliseconds,
+                    Stopwatch.GetElapsedTime(afterComputer).TotalMilliseconds);
             await Task.Delay(TelemetryInterval, cancellationToken);
         }
     }

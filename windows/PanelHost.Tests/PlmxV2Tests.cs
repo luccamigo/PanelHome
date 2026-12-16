@@ -327,6 +327,40 @@ public sealed class PlmxV2Tests
     }
 
     [TestMethod]
+    public async Task Late_DATA_for_a_channel_this_side_closed_is_dropped()
+    {
+        var (host, accessory) = await EstablishPairAsync();
+        _ = await host.Session.OpenChannelAsync(PanelChannelId.Control, CancellationToken.None).AsTask().WaitAsync(Timeout);
+        var peerControl = await accessory.Session.AcceptChannelAsync(PanelChannelId.Control, CancellationToken.None).AsTask().WaitAsync(Timeout);
+        await peerControl.DisposeAsync();
+
+        var tag = host.Session.SessionId.Tag;
+        var late = new MemoryStream();
+        WriteFrame(late, PanelChannelId.Control, PlmxFrameType.Data, "late"u8.ToArray(), 2, tag);
+        WriteFrame(late, PanelChannelId.Control, PlmxFrameType.Open, [], 3, tag);
+        await accessory.Physical.InjectAsync(late.ToArray());
+
+        await using var reopened = await accessory.Session.AcceptChannelAsync(PanelChannelId.Control, CancellationToken.None).AsTask().WaitAsync(Timeout);
+        Assert.AreEqual(PlmxSessionState.Established, accessory.Session.State);
+        await host.Session.DisposeAsync();
+        await accessory.Session.DisposeAsync();
+    }
+
+    [TestMethod]
+    public async Task DATA_for_a_channel_that_never_opened_still_fails_the_session()
+    {
+        var (host, accessory) = await EstablishPairAsync();
+        var frame = new MemoryStream();
+        WriteFrame(frame, PanelChannelId.Control, PlmxFrameType.Data, "x"u8.ToArray(), 1, host.Session.SessionId.Tag);
+        await accessory.Physical.InjectAsync(frame.ToArray());
+
+        await Assert.ThrowsExceptionAsync<System.Threading.Channels.ChannelClosedException>(() =>
+            accessory.Session.AcceptChannelAsync(PanelChannelId.Control, CancellationToken.None).AsTask().WaitAsync(Timeout));
+        await host.Session.DisposeAsync();
+        await accessory.Session.DisposeAsync();
+    }
+
+    [TestMethod]
     public void Control_ordering_is_strict_while_video_tolerates_gaps()
     {
         // Sequence policy is asserted through the shared fixtures rather than a

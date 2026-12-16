@@ -310,6 +310,63 @@ public sealed class TransportProtocolTests
         foreach (var peer in peers.Skip(1)) await peer.DisposeAsync();
     }
 
+    [TestMethod]
+    public async Task Native_transport_greets_again_when_the_tablet_goes_silent_without_disconnecting()
+    {
+        // The tablet gave up its side of the cable, which Windows never reports:
+        // the first peer answers the handshake and then opens nothing.
+        var peers = new List<MultiplexedTransportSession>();
+        ValueTask<Stream> OpenPhysicalAsync(CancellationToken cancellationToken)
+        {
+            var (hostPhysical, peerPhysical) = FragmentingDuplexStream.CreatePair(maximumRead: 64);
+            var peer = new MultiplexedTransportSession(peerPhysical, PlmxRole.Accessory);
+            var silent = peers.Count == 0;
+            peers.Add(peer);
+            _ = Task.Run(async () =>
+            {
+                await peer.StartAsync(cancellationToken);
+                if (!silent) _ = await peer.OpenChannelAsync(PanelChannelId.Control, cancellationToken);
+            }, cancellationToken);
+            return ValueTask.FromResult<Stream>(hostPhysical);
+        }
+
+        await using var transport = new NativeUsbTransport(
+            "in-memory-test", TextWriter.Null, OpenPhysicalAsync, silentSessionLimit: TimeSpan.FromMilliseconds(200));
+        await using var listener = transport.Listen(PanelChannelId.Control);
+        await using var control = await listener.AcceptAsync(CancellationToken.None).AsTask().WaitAsync(Timeout);
+
+        Assert.AreEqual(2, peers.Count);
+        foreach (var peer in peers) await peer.DisposeAsync();
+    }
+
+    [TestMethod]
+    public async Task Native_transport_keeps_a_session_that_is_using_another_channel()
+    {
+        var (hostPhysical, peerPhysical) = FragmentingDuplexStream.CreatePair(maximumRead: 64);
+        var peer = new MultiplexedTransportSession(peerPhysical, PlmxRole.Accessory);
+        var opened = 0;
+        await using var transport = new NativeUsbTransport(
+            "in-memory-test", TextWriter.Null,
+            _ => { opened++; return ValueTask.FromResult<Stream>(hostPhysical); },
+            silentSessionLimit: TimeSpan.FromMilliseconds(250));
+        await using var listener = transport.Listen(PanelChannelId.Control);
+        var accepting = listener.AcceptAsync(CancellationToken.None).AsTask();
+        await peer.StartAsync(CancellationToken.None).WaitAsync(Timeout);
+        await using var assets = await peer.OpenChannelAsync(PanelChannelId.Assets, CancellationToken.None);
+
+        for (var i = 0; i < 25; i++)
+        {
+            await assets.WriteAsync("x"u8.ToArray());
+            await Task.Delay(20);
+        }
+        Assert.IsFalse(accepting.IsCompleted);
+        await using var peerControl = await peer.OpenChannelAsync(PanelChannelId.Control, CancellationToken.None);
+        await using var control = await accepting.WaitAsync(Timeout);
+
+        Assert.AreEqual(1, opened);
+        await peer.DisposeAsync();
+    }
+
     private static async Task ReadExactlyAsync(Stream stream, Memory<byte> target)
     {
         var offset = 0;
