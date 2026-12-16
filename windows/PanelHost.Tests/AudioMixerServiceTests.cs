@@ -262,9 +262,9 @@ public sealed class AudioMixerServiceTests
     {
         await AttachAsync();
         await _service.SetTalkModeAsync(_lease, true);
-        var receivedAt = _service.GetTimestamp();
+        var press = _service.NoteRequest();
         _time.Advance(AudioMixerService.TalkLease);
-        await _service.SetTalkingAsync(_lease, true, receivedAt);
+        await _service.SetTalkingAsync(_lease, true, press);
         Assert.IsTrue(_backend.IsMuted("mesa"));
     }
 

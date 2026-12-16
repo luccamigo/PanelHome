@@ -39,6 +39,9 @@ internal interface IAudioMixerBackend
     void SetDefaultDevice(string endpointId);
 }
 
+/// <summary>When a request to open the microphone arrived, and after how many releases and mutes.</summary>
+internal readonly record struct MicrophoneRequest(long ReceivedAt, long Releases, long Mutes);
+
 /// <summary>
 /// Per-app volume, microphone and default devices for the attached tablet.
 /// </summary>
@@ -90,7 +93,13 @@ internal sealed class AudioMixerService : IAsyncDisposable
     private bool _talking;
     private long _talkRenewedAt;
 
-    /// <summary>Changes around every opening: a mute that overlapped one does not count.</summary>
+    /// <summary>Counts releases: a press that arrived before the last one opens nothing.</summary>
+    private long _releases;
+
+    /// <summary>Counts plain mutes: an unmute that arrived before the last one opens nothing.</summary>
+    private long _mutes;
+
+    /// <summary>Odd while an opening runs, even otherwise: a mute that overlapped one does not count.</summary>
     private long _openings;
 
     /// <summary>Changes with every microphone action: tells whether a reading is already old.</summary>
@@ -101,7 +110,7 @@ internal sealed class AudioMixerService : IAsyncDisposable
     // Guarded by _gate.
     private bool _available;
     private bool _failureLogged;
-    private MixerSnapshot _snapshot = EmptySnapshot;
+    private volatile MixerSnapshot _snapshot = EmptySnapshot;
     private AudioMixerStateMessage _state = new();
     private string _published = string.Empty;
 
@@ -123,8 +132,11 @@ internal sealed class AudioMixerService : IAsyncDisposable
 
     public AudioMixerStateMessage GetState() => Volatile.Read(ref _state);
 
-    /// <summary>When a talk command arrived, for <see cref="SetTalkingAsync"/>.</summary>
-    public long GetTimestamp() => _time.GetTimestamp();
+    /// <summary>Marks the moment a request to open the microphone arrived.</summary>
+    public MicrophoneRequest NoteRequest()
+    {
+        lock (_sync) return new(_time.GetTimestamp(), _releases, _mutes);
+    }
 
     /// <summary>Hands the mixer to one session. A previous session loses it, and its talk mode ends.</summary>
     public Task AttachAsync(object lease, CancellationToken cancellationToken) =>
@@ -206,27 +218,71 @@ internal sealed class AudioMixerService : IAsyncDisposable
     });
 
     /// <summary>Plain mute and unmute. It also leaves talk mode, whose rule it would contradict.</summary>
-    public Task SetMicrophoneMuteAsync(object lease, bool isMuted) => RunAsync(lease, "microphone", async () =>
+    /// <param name="request">When an unmute arrived: one that was muted since opens nothing.</param>
+    public Task SetMicrophoneMuteAsync(object lease, bool isMuted, MicrophoneRequest? request = null)
     {
-        var ids = _snapshot.Microphones.Select(microphone => microphone.EndpointId).ToArray();
-        lock (_sync)
+        if (isMuted)
         {
-            EndTalkMode();
-            if (isMuted)
+            MuteNow(lease);
+            return SettleMuteAsync(lease);
+        }
+        var noted = request ?? NoteRequest();
+        return RunAsync(lease, "microphone", async () =>
+        {
+            var ids = MicrophoneIds();
+            lock (_sync) EndTalkMode();
+            await MuteAllAsync();
+            lock (_sync)
             {
-                _mustMute.UnionWith(ids);
+                if (noted.Mutes != _mutes || !ReferenceEquals(_owner, lease)) return;
+                _mustMute.ExceptWith(ids);
                 SaveJournal();
+                _openings++;
             }
-        }
-        await MuteAllAsync();
-        if (isMuted) return;
+            foreach (var id in ids)
+            {
+                lock (_sync) if (noted.Mutes != _mutes) break;
+                TryOpen(id);
+            }
+            lock (_sync) _openings++;
+            // Only does something when a mute arrived meanwhile.
+            await MuteAllAsync();
+        });
+    }
+
+    /// <summary>
+    /// Mutes at once: waits neither for the gate nor for Windows, and cancels
+    /// the openings still waiting for their turn.
+    /// </summary>
+    public void MuteNow(object lease)
+    {
         lock (_sync)
         {
-            _mustMute.ExceptWith(ids);
-            SaveJournal();
+            if (!ReferenceEquals(_owner, lease)) return;
+            _mutes++;
+            _releases++;
+            MustMuteAll();
         }
-        foreach (var id in ids) TryOpen(id);
+        _ = MuteAllAsync();
+    }
+
+    /// <summary>Follows <see cref="MuteNow"/> with a new reading, so that the tablet sees the result.</summary>
+    public Task SettleMuteAsync(object lease) => RunAsync(lease, "microphone", () =>
+    {
+        // Again, in case the first reading had not arrived yet.
+        lock (_sync) MustMuteAll();
+        return MuteAllAsync();
     });
+
+    /// <summary>Needs the lock, and <see cref="MuteAllAsync"/> afterwards.</summary>
+    private void MustMuteAll()
+    {
+        EndTalkMode();
+        _mustMute.UnionWith(MicrophoneIds());
+        SaveJournal();
+    }
+
+    private string[] MicrophoneIds() => [.. _snapshot.Microphones.Select(microphone => microphone.EndpointId)];
 
     /// <summary>Turning it on mutes the microphone; turning it off leaves it muted.</summary>
     public Task SetTalkModeAsync(object lease, bool enabled) => RunAsync(lease, "talk mode", async () =>
@@ -241,28 +297,50 @@ internal sealed class AudioMixerService : IAsyncDisposable
     });
 
     /// <summary>Opens the microphone for a short lease. The tablet repeats the command while the button is held.</summary>
-    /// <param name="receivedAt">When the command arrived: one that waited too long opens nothing.</param>
-    public Task SetTalkingAsync(object lease, bool talking, long? receivedAt = null)
+    /// <param name="press">When the press arrived: one that waited too long, or was released since, opens nothing.</param>
+    public Task SetTalkingAsync(object lease, bool talking, MicrophoneRequest? press = null)
     {
-        var renewedAt = receivedAt ?? GetTimestamp();
+        if (!talking)
+        {
+            StopTalking(lease);
+            return SettleTalkAsync(lease);
+        }
+        var noted = press ?? NoteRequest();
         return RunAsync(lease, "talk", async () =>
         {
-            if (talking) Open(lease, renewedAt);
-            else lock (_sync) Close();
+            Open(lease, noted);
             // Does nothing while the button is held. After an opening that
             // ended late, it closes what that opening left behind.
             await MuteAllAsync();
         });
     }
 
-    private void Open(object lease, long renewedAt)
+    /// <summary>
+    /// Closes a held microphone at once: waits neither for the gate nor for
+    /// Windows, and cancels the presses still waiting for their turn.
+    /// </summary>
+    public void StopTalking(object lease)
     {
-        var ids = _snapshot.Microphones.Select(microphone => microphone.EndpointId).ToArray();
+        lock (_sync)
+        {
+            if (!ReferenceEquals(_owner, lease)) return;
+            _releases++;
+            Close();
+        }
+        _ = MuteAllAsync();
+    }
+
+    /// <summary>Tells the tablet how a release ended.</summary>
+    public Task SettleTalkAsync(object lease) => RunAsync(lease, "talk", MuteAllAsync);
+
+    private void Open(object lease, MicrophoneRequest press)
+    {
+        var ids = MicrophoneIds();
         lock (_sync)
         {
             if (!ReferenceEquals(_owner, lease) || !_talkMode) return;
-            if (_time.GetElapsedTime(renewedAt) >= TalkLease) return;
-            _talkRenewedAt = renewedAt;
+            if (press.Releases != _releases || _time.GetElapsedTime(press.ReceivedAt) >= TalkLease) return;
+            _talkRenewedAt = press.ReceivedAt;
             if (_talking) return;
             _talking = true;
             _openings++;
@@ -475,24 +553,31 @@ internal sealed class AudioMixerService : IAsyncDisposable
 
     private void Mute(string endpointId)
     {
-        long openings;
-        lock (_sync) openings = _openings;
-        var muted = false;
-        try
+        while (true)
         {
-            _backend.SetMicrophoneMute(endpointId, true);
-            muted = true;
-        }
-        catch (Exception exception)
-        {
-            _logger.LogDebug("Microphone mute will be retried: {Error}", Describe(exception));
-        }
-        lock (_sync)
-        {
-            _muting.Remove(endpointId);
-            _microphoneChanges++;
-            // An opening that overlapped this mute may have come last: mute again.
-            if (muted && !_talking && openings == _openings && _mustMute.Remove(endpointId)) SaveJournal();
+            long openings;
+            lock (_sync) openings = _openings;
+            var muted = false;
+            try
+            {
+                _backend.SetMicrophoneMute(endpointId, true);
+                muted = true;
+            }
+            catch (Exception exception)
+            {
+                _logger.LogDebug("Microphone mute will be retried: {Error}", Describe(exception));
+            }
+            lock (_sync)
+            {
+                _microphoneChanges++;
+                var opening = _openings % 2 != 0;
+                // An opening that overlapped this mute may have come last: mute again.
+                if (muted && !_talking && !opening && openings != _openings) continue;
+                // One still running mutes when it ends.
+                if (muted && !_talking && !opening && _mustMute.Remove(endpointId)) SaveJournal();
+                _muting.Remove(endpointId);
+                return;
+            }
         }
     }
 
@@ -643,11 +728,24 @@ internal sealed class AudioMixerService : IAsyncDisposable
         await _lifetime.CancelAsync();
         try
         {
-            await Task.WhenAll(MuteAllAsync(), loops ?? Task.CompletedTask).WaitAsync(DisposeTimeout);
+            await Task.WhenAll(MuteUntilAcceptedAsync(), loops ?? Task.CompletedTask).WaitAsync(DisposeTimeout);
         }
         catch (TimeoutException)
         {
             _logger.LogWarning("Windows audio is not answering; pending microphone mutes run at the next start");
+        }
+    }
+
+    /// <summary>The loops that retry a refused mute have ended by now, so the shutdown retries by itself.</summary>
+    private async Task MuteUntilAcceptedAsync()
+    {
+        var started = System.Diagnostics.Stopwatch.StartNew();
+        while (true)
+        {
+            await MuteAllAsync();
+            lock (_sync) if (_mustMute.Count == 0) return;
+            if (started.Elapsed >= DisposeTimeout) return;
+            await Task.Delay(100);
         }
     }
 }

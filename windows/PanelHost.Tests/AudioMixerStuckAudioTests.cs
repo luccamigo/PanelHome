@@ -43,6 +43,139 @@ public sealed class AudioMixerStuckAudioTests
     }
 
     [TestMethod]
+    public async Task ReleasingClosesTheMicrophoneDuringAStuckReadingAndNothingReopensIt()
+    {
+        await TalkAsync();
+        var waitingPress = _service.NoteRequest();
+        _backend.HangReads = true;
+        var stuck = _service.SetAppMuteAsync(this, "none", true);
+        await Task.Delay(100);
+        var press = _service.SetTalkingAsync(this, true, waitingPress);
+        var release = _service.SetTalkingAsync(this, false);
+        await AssertClosesAtOnceAsync();
+        _backend.Release();
+        await Task.WhenAll(stuck, press, release);
+        Assert.AreEqual(1, _backend.Openings, "A press from before the release must not reopen.");
+        Assert.IsTrue(_backend.IsMuted("a"));
+        await _service.SetTalkingAsync(this, true);
+        Assert.IsFalse(_backend.IsMuted("a"), "A new press must work.");
+    }
+
+    [TestMethod]
+    public async Task ReleasingDuringASlowOpeningEndsMuted()
+    {
+        await _service.AttachAsync(this, CancellationToken.None);
+        await _service.SetTalkModeAsync(this, true);
+        _backend.HangOpenings = true;
+        var press = _service.SetTalkingAsync(this, true);
+        await Task.Delay(100);
+        var release = _service.SetTalkingAsync(this, false);
+        await Task.Delay(200);
+        _backend.Release();
+        await Task.WhenAll(press, release);
+        Assert.AreEqual(1, _backend.Openings);
+        Assert.IsTrue(_backend.IsMuted("a"));
+    }
+
+    [DataTestMethod]
+    [DataRow(CommandNames.AudioMixerTalk, false)]
+    [DataRow(CommandNames.AudioMixerTalkMode, false)]
+    [DataRow(CommandNames.AudioMixerMicMute, true)]
+    public async Task TheSessionClosesTheMicrophonePastAStuckAndFullQueue(string closing, bool enabled)
+    {
+        await using var harness = await Harness.StartAsync([ProtocolFeatures.AudioMixer], audioMixer: _service);
+        var state = await harness.ReadUntilAsync<AudioMixerStateMessage>(MessageTypes.AudioMixerState);
+        while (!state.Available)
+            state = await harness.ReadUntilAsync<AudioMixerStateMessage>(MessageTypes.AudioMixerState);
+        await harness.SendAsync(new CommandMessage { Command = CommandNames.AudioMixerTalkMode, Enabled = true });
+        await harness.SendAsync(new CommandMessage { Command = CommandNames.AudioMixerTalk, Enabled = true });
+        while (state.Microphone is not { Talking: true })
+            state = await harness.ReadUntilAsync<AudioMixerStateMessage>(MessageTypes.AudioMixerState);
+        _backend.HangReads = true;
+        for (var index = 0; index < 100; index++)
+        {
+            // The renewals in between would reopen the microphone if they survived the release.
+            await harness.SendAsync(index % 2 == 0
+                ? new CommandMessage { Command = CommandNames.AudioMixerTalk, Enabled = true }
+                : new CommandMessage
+                {
+                    Command = CommandNames.AudioMixerSessionMute, TargetId = state.Apps.Single().Id, Enabled = true,
+                });
+        }
+        await harness.SendAsync(new CommandMessage { Command = closing, Enabled = enabled });
+        await AssertClosesAtOnceAsync();
+        _backend.Release();
+        await Task.Delay(500);
+        Assert.AreEqual(1, _backend.Openings);
+        Assert.IsTrue(_backend.IsMuted("a"));
+    }
+
+    [TestMethod]
+    public async Task APlainMuteWorksPastAStuckQueueAndAnOlderUnmuteDoesNotUndoIt()
+    {
+        await using var harness = await Harness.StartAsync([ProtocolFeatures.AudioMixer], audioMixer: _service);
+        var state = await harness.ReadUntilAsync<AudioMixerStateMessage>(MessageTypes.AudioMixerState);
+        while (!state.Available)
+            state = await harness.ReadUntilAsync<AudioMixerStateMessage>(MessageTypes.AudioMixerState);
+        Assert.IsFalse(_backend.IsMuted("a"));
+        _backend.HangReads = true;
+        for (var index = 0; index < 100; index++)
+            await harness.SendAsync(new CommandMessage { Command = CommandNames.AudioMixerMicMute, Enabled = false });
+        await harness.SendAsync(new CommandMessage { Command = CommandNames.AudioMixerMicMute, Enabled = true });
+        await AssertClosesAtOnceAsync();
+        var openings = _backend.Openings;
+        _backend.Release();
+        await Task.Delay(500);
+        Assert.AreEqual(openings, _backend.Openings);
+        Assert.IsTrue(_backend.IsMuted("a"));
+    }
+
+    [DataTestMethod]
+    [DataRow("deadline")]
+    [DataRow("detach")]
+    [DataRow("dispose")]
+    [DataRow("plain mute")]
+    public async Task AnOpeningThatEndsLateIsClosedAgain(string ending)
+    {
+        await _service.AttachAsync(this, CancellationToken.None);
+        var plain = ending == "plain mute";
+        if (!plain) await _service.SetTalkModeAsync(this, true);
+        _backend.HangOpenings = true;
+        var opening = plain ? _service.SetMicrophoneMuteAsync(this, false) : _service.SetTalkingAsync(this, true);
+        await Task.Delay(100);
+        var closing = Task.CompletedTask;
+        if (ending == "deadline") await Task.Delay(3500);
+        else if (ending == "detach") await _service.DetachAsync(this);
+        else if (ending == "dispose") await _service.DisposeAsync();
+        else closing = _service.SetMicrophoneMuteAsync(this, true);
+        await Task.Delay(200);
+        _backend.Release();
+        await Task.WhenAll(opening, closing);
+        Assert.AreEqual(1, _backend.Openings);
+        Assert.IsTrue(_backend.IsMuted("a"));
+    }
+
+    [TestMethod]
+    public async Task ShutdownRetriesARefusedMute()
+    {
+        await TalkAsync();
+        _backend.RefuseMuteOf = "a";
+        var disposing = _service.DisposeAsync().AsTask();
+        await Task.Delay(300);
+        _backend.RefuseMuteOf = null;
+        await disposing;
+        Assert.IsTrue(_backend.IsMuted("a"));
+    }
+
+    /// <summary>Far below the 2.5 s deadline, which must not be what closes it.</summary>
+    private async Task AssertClosesAtOnceAsync()
+    {
+        var waited = System.Diagnostics.Stopwatch.StartNew();
+        while (!_backend.IsMuted("a") && waited.ElapsedMilliseconds < 1000) await Task.Delay(10);
+        Assert.IsTrue(_backend.IsMuted("a"));
+    }
+
+    [TestMethod]
     public async Task DetachReturnsEvenWhenTheMuteHangs()
     {
         await TalkAsync();
@@ -144,6 +277,8 @@ public sealed class AudioMixerStuckAudioTests
         private readonly Dictionary<string, bool> _muted = new() { ["a"] = false };
         public volatile bool HangReads;
         public volatile bool HangMutes;
+        public volatile bool HangOpenings;
+        public volatile int Openings;
         public volatile bool SwitchCheckThrows;
         public volatile string? RefuseMuteOf;
         public volatile int ReadDelay;
@@ -181,7 +316,8 @@ public sealed class AudioMixerStuckAudioTests
 
         public void SetMicrophoneMute(string endpointId, bool isMuted)
         {
-            if (isMuted && HangMutes) _released.Wait();
+            if (isMuted ? HangMutes : HangOpenings) _released.Wait();
+            if (!isMuted) Interlocked.Increment(ref Openings);
             if (isMuted && endpointId == RefuseMuteOf) throw new InvalidOperationException("device busy");
             lock (_muted) _muted[endpointId] = isMuted;
         }

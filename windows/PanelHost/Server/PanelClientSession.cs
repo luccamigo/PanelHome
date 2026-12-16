@@ -1066,7 +1066,12 @@ internal sealed class PanelClientSession
     {
         var mixer = _audioMixer!;
         var lease = session.Lease;
-        var receivedAt = mixer.GetTimestamp();
+        // Closing the microphone never waits behind a stuck or full queue.
+        if (command is { Command: CommandNames.AudioMixerMicMute, Enabled: true })
+            mixer.MuteNow(lease);
+        else if (command is { Command: CommandNames.AudioMixerTalk or CommandNames.AudioMixerTalkMode, Enabled: false })
+            mixer.StopTalking(lease);
+        var request = mixer.NoteRequest();
         var target = AudioMixerProtocolLimits.IsValidId(command.TargetId) ? command.TargetId : null;
         Func<Task>? operation = command switch
         {
@@ -1076,12 +1081,14 @@ internal sealed class PanelClientSession
                 () => mixer.SetAppMuteAsync(lease, target, muted),
             { Command: CommandNames.AudioMixerSetDefault } when target is not null =>
                 () => mixer.SetDefaultDeviceAsync(lease, target),
-            { Command: CommandNames.AudioMixerMicMute, Enabled: bool muted } =>
-                () => mixer.SetMicrophoneMuteAsync(lease, muted),
+            { Command: CommandNames.AudioMixerMicMute, Enabled: true } => () => mixer.SettleMuteAsync(lease),
+            { Command: CommandNames.AudioMixerMicMute, Enabled: false } =>
+                () => mixer.SetMicrophoneMuteAsync(lease, false, request),
             { Command: CommandNames.AudioMixerTalkMode, Enabled: bool on } =>
                 () => mixer.SetTalkModeAsync(lease, on),
-            { Command: CommandNames.AudioMixerTalk, Enabled: bool open } =>
-                () => mixer.SetTalkingAsync(lease, open, receivedAt),
+            { Command: CommandNames.AudioMixerTalk, Enabled: true } =>
+                () => mixer.SetTalkingAsync(lease, true, request),
+            { Command: CommandNames.AudioMixerTalk, Enabled: false } => () => mixer.SettleTalkAsync(lease),
             _ => null,
         };
         if (operation is null)
@@ -1093,7 +1100,7 @@ internal sealed class PanelClientSession
                 : ErrorCodes.UnknownCommand;
         }
         // A full queue means that Windows stopped answering. Losing a command is
-        // safe then: a held microphone closes by its own deadline.
+        // safe then: closing already happened above, and a held microphone has its own deadline.
         if (!session.Queue.TryWrite(operation))
             _logger.LogWarning("Audio mixer command dropped; Windows audio is not answering");
         return null;

@@ -35,7 +35,7 @@ As fixtures compartilhadas ficam em `protocol-fixtures/audio_mixer/`.
 
 ## Segurança do microfone
 
-A regra de fechar fica no Host, não no tablet. Enquanto o botão está pressionado, o tablet repete o comando a cada 700 ms. Sem repetição por 2,5 s, o Host silencia o microfone. Ele também silencia ao receber o soltar, quando a sessão termina ou é substituída, quando o microfone padrão muda e quando o Host encerra. Um mudo recusado pelo Windows é tentado de novo. Cada mudo roda à parte das leituras: se uma leitura do áudio travar, o prazo continua valendo.
+A regra de fechar fica no Host, não no tablet. Enquanto o botão está pressionado, o tablet repete o comando a cada 700 ms. Sem repetição por 2,5 s, o Host silencia o microfone. Ele também silencia ao receber o soltar, quando a sessão termina ou é substituída, quando o microfone padrão muda e quando o Host encerra. Um mudo recusado pelo Windows é tentado de novo. Cada mudo roda à parte das leituras: se uma leitura do áudio travar, o prazo continua valendo. Soltar o botão, sair do modo ou silenciar fecha na hora, sem esperar a leitura nem a fila de comandos, e cancela as aberturas anteriores que ainda esperavam a vez. Uma abertura que o Windows termina atrasada é silenciada em seguida, e o encerramento do Host repete um mudo recusado por até 2 s.
 
 O Control Center pede ao Host que encerre por um evento do Windows (`Local\PanelOS-PanelHost-Stop-<pid>`) e só o encerra à força se ele não terminar em 3 s. Antes de abrir um microfone, o Host o anota em `%LOCALAPPDATA%\PanelOS\open-microphones.json` e apaga a anotação depois que o Windows aceita o mudo. Ao iniciar, silencia o que estiver anotado.
 
