@@ -22,6 +22,9 @@ internal class MonitoringPreferencesStore(context: Context) {
         openOnNotice = preferences.getBoolean("open_on_notice", true),
         openOnUsage = preferences.getBoolean("open_on_usage", true),
         openOnProgram = preferences.getBoolean("open_on_program", true),
+        nightClock = preferences.getBoolean("night_clock", true),
+        nightClockFrom = preferences.getInt("night_clock_from", 23).takeIf { it in 0..23 } ?: 23,
+        nightClockTo = preferences.getInt("night_clock_to", 7).takeIf { it in 0..23 } ?: 7,
     )
 
     fun write(value: MonitoringPreferences) {
@@ -33,6 +36,8 @@ internal class MonitoringPreferencesStore(context: Context) {
             .putBoolean("audio_page", value.audioPage).putBoolean("usage_page", value.usagePage)
             .putBoolean("open_on_game", value.openOnGame).putBoolean("open_on_call", value.openOnCall)
             .putBoolean("open_on_notice", value.openOnNotice).putBoolean("open_on_usage", value.openOnUsage)
-            .putBoolean("open_on_program", value.openOnProgram).apply()
+            .putBoolean("open_on_program", value.openOnProgram)
+            .putBoolean("night_clock", value.nightClock).putInt("night_clock_from", value.nightClockFrom)
+            .putInt("night_clock_to", value.nightClockTo).apply()
     }
 }

@@ -5,6 +5,8 @@ import com.panelos.panelhome.domain.model.MediaState
 import com.panelos.panelhome.domain.model.PanelData
 
 internal const val AMBIENT_WINDOW_BRIGHTNESS = 0.35f
+/** The lowest the backlight goes; zero turns it off on some devices. */
+internal const val NIGHT_WINDOW_BRIGHTNESS = 0.01f
 internal const val AMBIENT_BURN_IN_INTERVAL_MILLIS = 4 * 60 * 1_000L
 
 internal data class AmbientPresentation(

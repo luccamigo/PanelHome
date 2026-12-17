@@ -1,6 +1,7 @@
 package com.panelos.panelhome
 
 import android.Manifest
+import android.app.ActivityManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -22,6 +23,7 @@ import com.panelos.panelhome.presentation.PanelSession
 import com.panelos.panelhome.presentation.PanelViewModel
 import com.panelos.panelhome.session.PanelSessionService
 import com.panelos.panelhome.data.wifi.WifiPermissions
+import com.panelos.panelhome.ui.settings.KioskSettingsModel
 import com.panelos.panelhome.ui.settings.WifiSettingsModel
 import com.panelos.panelhome.ui.wifi.WifiPairActivity
 import com.panelos.panelhome.ui.wifi.WifiViewModel
@@ -29,7 +31,11 @@ import androidx.activity.result.contract.ActivityResultContracts
 import com.panelos.panelhome.ui.PanelApp
 import com.panelos.panelhome.ui.enterImmersiveMode
 import com.panelos.panelhome.ui.theme.PanelHomeTheme
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
     private val panelViewModel: PanelViewModel by viewModels()
@@ -42,6 +48,7 @@ class MainActivity : ComponentActivity() {
     }
     private var boundSession: PanelSession? = null
     private var serviceBound = false
+    private var pinned by mutableStateOf(false)
 
     private val sessionConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, service: IBinder) {
@@ -76,6 +83,13 @@ class MainActivity : ComponentActivity() {
             val deviceAdminActive by
                 powerBehaviorViewModel.deviceAdminActive.collectAsStateWithLifecycle()
             val wifiState by wifiViewModel.state.collectAsStateWithLifecycle()
+            // Android tells nobody when the user confirms or leaves the pinning, so the switch asks it.
+            LaunchedEffect(Unit) {
+                while (true) {
+                    pinned = isPinned()
+                    delay(1_000)
+                }
+            }
             PanelHomeTheme {
                 PanelApp(
                     wifi = wifiState?.let { state ->
@@ -88,6 +102,7 @@ class MainActivity : ComponentActivity() {
                             onGrantPermission = { localNetworkPermission.launch(WifiPermissions.LOCAL_NETWORK) },
                         )
                     },
+                    kiosk = KioskSettingsModel(pinned, ::changePinning),
                     viewModel = panelViewModel,
                     powerSettings = powerSettings,
                     deviceAdminActive = deviceAdminActive,
@@ -156,6 +171,15 @@ class MainActivity : ComponentActivity() {
     internal fun panelViewModelForTesting(): PanelViewModel = panelViewModel
 
     internal fun isSessionBoundForTesting(): Boolean = serviceBound && boundSession != null
+
+    private fun isPinned(): Boolean =
+        getSystemService(ActivityManager::class.java).lockTaskModeState != ActivityManager.LOCK_TASK_MODE_NONE
+
+    /** Screen pinning: without device owner, Android asks first and the user can always leave by the buttons. */
+    private fun changePinning(on: Boolean) {
+        if (on == isPinned()) return
+        if (on) startLockTask() else stopLockTask()
+    }
 
     private fun startSessionService(source: Intent) {
         val serviceIntent = Intent(this, PanelSessionService::class.java).apply {

@@ -44,8 +44,9 @@ fun AmbientScreen(
     connectionStatus: ConnectionStatus,
     onBackToDashboard: () -> Unit,
     modifier: Modifier = Modifier,
+    brightness: Float = AMBIENT_WINDOW_BRIGHTNESS,
 ) {
-    ApplyAmbientWindowBrightness()
+    ApplyAmbientWindowBrightness(brightness)
 
     val presentation = ambientPresentation(data)
     val burnInOffset = rememberAmbientBurnInOffset()

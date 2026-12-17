@@ -16,6 +16,10 @@ Formato simples, em português. A versão segue `vMAJOR.MINOR.PATCH`.
   e cota de IA acima de 90% a Uso. Avisa 5 segundos antes, volta sozinho e cada situação pode ser desligada.
 - Página de Atalhos ligada a um programa: escolha o programa em Stream Deck no Control Center, e o tablet
   abre a página quando ele vem para a frente no PC.
+- Relógio escuro à noite no tablet: no horário escolhido, depois de 5 minutos sem toque, com o brilho no mínimo.
+  Pedidos do Claude Code e avisos de erro continuam aparecendo.
+- Botão em Configurações para prender o tablet no PanelOS, com a fixação de tela do próprio Android.
+- Leve deslocamento das páginas do tablet a cada 4 minutos, contra marcas na tela.
 
 ### Corrigido
 

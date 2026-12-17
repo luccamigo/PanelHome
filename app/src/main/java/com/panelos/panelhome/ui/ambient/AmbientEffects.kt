@@ -15,14 +15,14 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 
 @Composable
-internal fun ApplyAmbientWindowBrightness() {
+internal fun ApplyAmbientWindowBrightness(brightness: Float) {
     val context = LocalContext.current
     val window = remember(context) { context.findActivity()?.window } ?: return
 
-    DisposableEffect(window) {
+    DisposableEffect(window, brightness) {
         val previousBrightness = window.attributes.screenBrightness
         window.attributes = window.attributes.apply {
-            screenBrightness = AMBIENT_WINDOW_BRIGHTNESS
+            screenBrightness = brightness
         }
 
         onDispose {

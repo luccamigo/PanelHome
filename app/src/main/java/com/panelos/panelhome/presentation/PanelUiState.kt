@@ -39,6 +39,8 @@ data class PanelUiState(
     val aiUsage: AiUsageUiState = AiUsageUiState(),
     val pcContext: PcContextUiState = PcContextUiState(),
     val pageRules: PageRulesState = PageRulesState(),
+    /** The dim clock is on because of the hour. [mode] is AMBIENT meanwhile. */
+    val nightClock: Boolean = false,
     /** FPS of the app in front on the PC. Born [FpsState.Unavailable]: nothing produces it yet. */
     val fps: FpsState = FpsState.Unavailable,
 )

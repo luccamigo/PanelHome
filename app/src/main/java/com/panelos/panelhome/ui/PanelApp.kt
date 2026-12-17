@@ -25,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.input.pointer.pointerInput
@@ -44,7 +45,10 @@ import com.panelos.panelhome.domain.model.PanelMode
 import com.panelos.panelhome.power.PowerOffDelay
 import com.panelos.panelhome.power.PowerSettings
 import com.panelos.panelhome.presentation.PanelViewModel
+import com.panelos.panelhome.ui.ambient.AMBIENT_WINDOW_BRIGHTNESS
 import com.panelos.panelhome.ui.ambient.AmbientScreen
+import com.panelos.panelhome.ui.ambient.NIGHT_WINDOW_BRIGHTNESS
+import com.panelos.panelhome.ui.ambient.rememberAmbientBurnInOffset
 import com.panelos.panelhome.ui.audio.AudioActions
 import com.panelos.panelhome.ui.audio.AudioScreen
 import com.panelos.panelhome.ui.ambient.rememberAmbientDateTime
@@ -60,6 +64,7 @@ import com.panelos.panelhome.ui.home.PageTitle
 import com.panelos.panelhome.ui.home.PanelHomePager
 import com.panelos.panelhome.ui.loopmedia.LoopMediaScreen
 import com.panelos.panelhome.ui.home.streamDeckPageIndex
+import com.panelos.panelhome.ui.settings.KioskSettingsModel
 import com.panelos.panelhome.ui.settings.SettingsScreen
 import com.panelos.panelhome.ui.settings.WifiSettingsModel
 import com.panelos.panelhome.ui.streamdeck.StreamDeckEmptyScreen
@@ -83,6 +88,7 @@ internal fun PanelApp(
     onRetryConnection: () -> Unit,
     modifier: Modifier = Modifier,
     wifi: WifiSettingsModel? = null,
+    kiosk: KioskSettingsModel? = null,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val currentTimeMillis = rememberCurrentTimeMillis()
@@ -161,6 +167,16 @@ internal fun PanelApp(
         requestedPage = target
     }
 
+    // The dim clock drops the carousel; the touch that ends it finds the page that was there.
+    var pageBeforeNight by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(uiState.nightClock) {
+        if (uiState.nightClock) pageBeforeNight = shownPage
+        else pageBeforeNight?.let { requestedPage = it; pageBeforeNight = null }
+    }
+    // At night only an error is worth lighting the room for; the rest waits in Avisos.
+    val banner = integrations.banner?.takeIf { !uiState.nightClock || it.notice.level == "error" }
+    val burnInOffset = rememberAmbientBurnInOffset()
+
     BackHandler(enabled = uiState.mode != PanelMode.DASHBOARD) {
         viewModel.returnToDashboard()
     }
@@ -198,7 +214,12 @@ internal fun PanelApp(
                     onEnterAmbient = viewModel::enterAmbient,
                     alertsUnseen = integrations.unseen,
                     userScrollEnabled = !detailOpen && integrations.permission == null,
-                    modifier = if (detailOpen || integrations.permission != null) Modifier.clearAndSetSemantics {} else Modifier,
+                    // The bars never change place, so the whole page drifts by up to 2.5 dp against burn-in.
+                    modifier = (if (detailOpen || integrations.permission != null) Modifier.clearAndSetSemantics {} else Modifier)
+                        .graphicsLayer {
+                            translationX = burnInOffset.xDp / 2f * density
+                            translationY = burnInOffset.yDp / 2f * density
+                        },
                     requestedPage = requestedPage,
                     onPageJumpConsumed = { requestedPage = null },
                     onPageShown = { shownPage = it },
@@ -328,6 +349,11 @@ internal fun PanelApp(
                     dateTime = rememberAmbientDateTime(currentTimeMillis),
                     connectionStatus = uiState.connectionStatus,
                     onBackToDashboard = viewModel::returnToDashboard,
+                    brightness = if (uiState.nightClock && integrations.permission == null && banner == null) {
+                        NIGHT_WINDOW_BRIGHTNESS
+                    } else {
+                        AMBIENT_WINDOW_BRIGHTNESS
+                    },
                 )
 
                 PanelMode.SETTINGS -> SettingsScreen(
@@ -342,6 +368,7 @@ internal fun PanelApp(
                     onRequestDeviceAdmin = onRequestDeviceAdmin,
                     onBack = viewModel::returnToDashboard,
                     wifi = wifi,
+                    kiosk = kiosk,
                     monitoring = monitoring,
                     onMonitoringPreferences = viewModel::updateMonitoringPreferences,
                 )
@@ -355,7 +382,6 @@ internal fun PanelApp(
                     viewModel::updateMonitoringPreferences, onBack = { detailOpen = false })
             }
             }
-            val banner = integrations.banner
             val desktop = uiState.mode == PanelMode.DESKTOP
             if (banner != null && integrations.permission == null && (!desktop || monitoring.preferences.noticesOnDesktop)) {
                 NoticeBanner(integrations,

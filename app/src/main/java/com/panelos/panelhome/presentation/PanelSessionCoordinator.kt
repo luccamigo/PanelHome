@@ -50,6 +50,7 @@ import com.panelos.panelhome.domain.protocol.TouchCommand
 import com.panelos.panelhome.domain.protocol.TouchCommandAction
 import com.panelos.panelhome.domain.protocol.ToggleVolumeMuteCommand
 import java.io.File
+import java.util.Calendar
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -78,6 +79,7 @@ internal class PanelSessionCoordinator(
     monitoringPreferences: MonitoringPreferences = MonitoringPreferences(),
     private val saveMonitoringPreferences: (MonitoringPreferences) -> Unit = {},
     monitoringClock: () -> Long = { System.nanoTime() / 1_000_000 },
+    localHour: () -> Int = { Calendar.getInstance().get(Calendar.HOUR_OF_DAY) },
     initialMonitoringState: MonitoringState? = null,
     private val onPermissionReady: () -> Unit = {},
     initialIntegrationsState: LocalIntegrationsState? = null,
@@ -106,6 +108,10 @@ internal class PanelSessionCoordinator(
     }
     private val pageRulesController = PageRulesController(monitoringClock) { rules ->
         _uiState.update { it.copy(pageRules = rules) }
+    }
+    private val nightClockController = NightClockController(monitoringClock, localHour) { night ->
+        _uiState.update { it.copy(nightClock = night) }
+        if (night) enterAmbient() else if (_uiState.value.mode == PanelMode.AMBIENT) returnToDashboard()
     }
     private val desktopController = DesktopController(
         scope = scope,
@@ -188,6 +194,7 @@ internal class PanelSessionCoordinator(
                 delay(100)
                 integrationsController.tick()
                 pageRulesController.tick(_uiState.value)
+                nightClockController.tick(_uiState.value)
             }
         }
         scope.launch {
@@ -270,9 +277,15 @@ internal class PanelSessionCoordinator(
     override fun setProcessListInteracting(active: Boolean) = monitoringController.setInteracting(active)
     override fun requestTerminateProcess(key: String) = monitoringController.requestTerminate(key)
     override fun dismissTermination() = monitoringController.dismissTermination()
-    override fun setUiTouchActive(active: Boolean) = integrationsController.setTouchActive(active)
+    override fun setUiTouchActive(active: Boolean) {
+        integrationsController.setTouchActive(active)
+        nightClockController.setTouchActive(active)
+    }
     override fun pageShown(key: String?, pages: Set<String>, switchable: Boolean) = pageRulesController.pageShown(key, pages, switchable)
-    override fun setScreenOn(on: Boolean) = pageRulesController.setScreenOn(on)
+    override fun setScreenOn(on: Boolean) {
+        pageRulesController.setScreenOn(on)
+        nightClockController.setScreenOn(on)
+    }
     override fun acceptPagePrompt() = pageRulesController.accept()
     override fun dismissPagePrompt() = pageRulesController.dismiss()
     override fun markNoticesSeen() = integrationsController.markNoticesSeen()

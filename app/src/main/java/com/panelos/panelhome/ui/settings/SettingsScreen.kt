@@ -52,6 +52,7 @@ internal fun SettingsScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     wifi: WifiSettingsModel? = null,
+    kiosk: KioskSettingsModel? = null,
     monitoring: MonitoringState? = null,
     onMonitoringPreferences: (MonitoringPreferences) -> Unit = {},
 ) {
@@ -172,6 +173,19 @@ internal fun SettingsScreen(
                         }
                     }
                 }
+                if (monitoring != null || kiosk != null) {
+                    Text("Tela", style = MaterialTheme.typography.headlineSmall)
+                    Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(24.dp)) {
+                        Column {
+                            if (monitoring != null) NightClockRows(monitoring.preferences, onMonitoringPreferences)
+                            if (monitoring != null && kiosk != null) Separator()
+                            if (kiosk != null) SettingSwitchRow("Prender o tablet no PanelOS",
+                                "Evita sair sem querer. Para soltar, desligue aqui ou segure os botões Voltar e Recentes juntos. " +
+                                    "O Android pede confirmação, e reiniciar o tablet também solta.",
+                                kiosk.active, kiosk.onActiveChange)
+                        }
+                    }
+                }
                 Text(
                     text = stringResource(R.string.power_settings_section),
                     style = MaterialTheme.typography.headlineSmall,
@@ -253,6 +267,39 @@ internal fun SettingSwitchRow(
         Switch(checked = checked, onCheckedChange = null, enabled = enabled)
     }
 }
+
+/** The app held on screen by Android's own pinning. [active] is what Android says, not a saved choice. */
+internal class KioskSettingsModel(val active: Boolean, val onActiveChange: (Boolean) -> Unit)
+
+@Composable
+private fun NightClockRows(preferences: MonitoringPreferences, onPreferences: (MonitoringPreferences) -> Unit) {
+    SettingSwitchRow("Relógio escuro à noite",
+        "Depois de 5 minutos sem toque, mostra o relógio com o brilho no mínimo. Um toque volta ao normal. " +
+            "Espera se houver jogo ou chamada no PC.",
+        preferences.nightClock, { onPreferences(preferences.copy(nightClock = it)) })
+    if (preferences.nightClock) {
+        Separator()
+        Row {
+            HourSettingRow("Começa às", preferences.nightClockFrom, Modifier.weight(1f)) { onPreferences(preferences.copy(nightClockFrom = it)) }
+            HourSettingRow("Termina às", preferences.nightClockTo, Modifier.weight(1f)) { onPreferences(preferences.copy(nightClockTo = it)) }
+        }
+    }
+}
+
+@Composable
+private fun HourSettingRow(label: String, hour: Int, modifier: Modifier, onHourChanged: (Int) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box(modifier) {
+        SettingRow(label, hourLabel(hour), Modifier.clickable { expanded = true })
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            (0..23).forEach { option ->
+                DropdownMenuItem(text = { Text(hourLabel(option)) }, onClick = { expanded = false; onHourChanged(option) })
+            }
+        }
+    }
+}
+
+private fun hourLabel(hour: Int) = "%02d:00".format(hour)
 
 @Composable
 private fun DelaySettingRow(

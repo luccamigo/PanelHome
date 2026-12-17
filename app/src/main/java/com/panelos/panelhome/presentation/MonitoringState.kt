@@ -19,6 +19,10 @@ data class MonitoringPreferences(
     val openOnNotice: Boolean = true,
     val openOnUsage: Boolean = true,
     val openOnProgram: Boolean = true,
+    /** Dim clock between two hours of the day. Equal hours mean the whole day. See [NightClockController]. */
+    val nightClock: Boolean = true,
+    val nightClockFrom: Int = 23,
+    val nightClockTo: Int = 7,
 )
 
 data class TelemetrySample(
