@@ -27,6 +27,20 @@ jobs:
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
       - name: Install Android SDK platform
         run: sdkmanager "platforms;android-37.0" "build-tools;37.0.0"
+      # O Robolectric baixa estes 200 MB durante os testes, sem repetir se a rede falhar. Aqui a rede pode falhar.
+      # Ao trocar o sdk dos testes ou o Robolectric, trocar a versao; a soma e conferida antes de usar.
+      - name: Fetch the Robolectric Android image
+        shell: bash
+        run: |
+          version=15-robolectric-13954326-i7
+          name="android-all-instrumented-$version"
+          folder="$HOME/.m2/repository/org/robolectric/android-all-instrumented/$version"
+          mkdir -p "$folder" && cd "$folder"
+          for file in "$name".{jar,jar.sha512,pom,pom.sha512}; do
+            curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o "$file" \
+              "https://repo1.maven.org/maven2/org/robolectric/android-all-instrumented/$version/$file"
+          done
+          for file in "$name".{jar,pom}; do echo "$(cat "$file.sha512")  $file" | sha512sum -c; done
       - name: Unit tests and shared protocol fixtures
         shell: bash
         run: ./gradlew testDebugUnitTest 2>&1 | tee gradle.log
