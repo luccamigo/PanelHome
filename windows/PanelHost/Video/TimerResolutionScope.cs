@@ -18,9 +18,27 @@ internal sealed partial class Win32TimerResolutionApi : ITimerResolutionApi
     internal static readonly Win32TimerResolutionApi Instance = new();
 
     private const uint TimerrNoError = 0;
+    private const int ProcessPowerThrottling = 4;
+    private const uint IgnoreTimerResolution = 0x4;
 
-    public bool TryBegin(uint periodMilliseconds) =>
-        TimeBeginPeriod(periodMilliseconds) == TimerrNoError;
+    public bool TryBegin(uint periodMilliseconds)
+    {
+        // Windows 11 grants the request but ignores it while the process has no
+        // visible window, which is how PanelHost always runs, unless the process
+        // opts out. Best effort: older systems refuse the call and never needed it.
+        var state = new PowerThrottlingState
+        {
+            Version = 1,
+            ControlMask = IgnoreTimerResolution,
+            StateMask = 0,
+        };
+        _ = SetProcessInformation(
+            GetCurrentProcess(),
+            ProcessPowerThrottling,
+            in state,
+            (uint)Marshal.SizeOf<PowerThrottlingState>());
+        return TimeBeginPeriod(periodMilliseconds) == TimerrNoError;
+    }
 
     public bool TryEnd(uint periodMilliseconds) =>
         TimeEndPeriod(periodMilliseconds) == TimerrNoError;
@@ -30,6 +48,25 @@ internal sealed partial class Win32TimerResolutionApi : ITimerResolutionApi
 
     [LibraryImport("winmm.dll", EntryPoint = "timeEndPeriod")]
     private static partial uint TimeEndPeriod(uint period);
+
+    [LibraryImport("kernel32.dll")]
+    private static partial nint GetCurrentProcess();
+
+    [LibraryImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetProcessInformation(
+        nint process,
+        int informationClass,
+        in PowerThrottlingState information,
+        uint informationSize);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PowerThrottlingState
+    {
+        public uint Version;
+        public uint ControlMask;
+        public uint StateMask;
+    }
 }
 
 /// <summary>
