@@ -681,6 +681,44 @@
         </Setter>
     </Style>
 
+    <!-- Same look as a text box. -->
+    <Style TargetType="PasswordBox">
+        <Setter Property="Background" Value="{StaticResource PanelSurfaceElevatedBrush}" />
+        <Setter Property="Foreground" Value="{StaticResource PanelTextBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource PanelOutlineBrush}" />
+        <Setter Property="CaretBrush" Value="{StaticResource PanelAccentBrush}" />
+        <Setter Property="SelectionBrush" Value="{StaticResource PanelAccentBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Padding" Value="10,7" />
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="MinHeight" Value="34" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="PasswordBox">
+                    <Border x:Name="Root"
+                            Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="{StaticResource RadiusSm}">
+                        <ScrollViewer x:Name="PART_ContentHost"
+                                      Margin="{TemplateBinding Padding}"
+                                      VerticalAlignment="Center" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                            <Setter TargetName="Root"
+                                    Property="BorderBrush"
+                                    Value="{StaticResource PanelAccentBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.5" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <!-- Read-only value that should still be selectable for copying. -->
     <Style x:Key="PanelReadOnlyTextBox" TargetType="TextBox">
         <Setter Property="IsReadOnly" Value="True" />

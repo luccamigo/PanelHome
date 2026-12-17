@@ -25,6 +25,9 @@ public sealed class LoopMediaCompositionTests
             Field<AudioMixerService?>(session, "_audioMixer"));
         Assert.AreSame(host.Services.GetRequiredService<AiUsageService>(),
             Field<AiUsageService?>(session, "_aiUsage"));
+        var homelab = host.Services.GetRequiredService<HomelabService>();
+        Assert.AreSame(homelab, Field<HomelabService?>(session, "_homelab"));
+        Assert.AreSame(homelab, Field<HomelabService?>(host.Services.GetRequiredService<LocalIntegrationService>(), "_homelab"));
     }
 
     [TestMethod]

@@ -464,7 +464,7 @@ internal class PanelSessionCoordinator(
                 streamDeckController.onDisconnected()
                 loopMediaController.onDisconnected()
                 audioMixerController.onDisconnected()
-                _uiState.update { it.copy(aiUsage = it.aiUsage.copy(usage = null), pcContext = it.pcContext.copy(state = null)) }
+                _uiState.update { it.withoutPcReadings() }
                 reconcileVideoLifecycle()
             }
 
@@ -498,6 +498,7 @@ internal class PanelSessionCoordinator(
                 _uiState.update {
                     it.copy(
                         aiUsage = AiUsageUiState(PanelProtocol.FEATURE_AI_USAGE in event.features),
+                        homelab = HomelabUiState(PanelProtocol.FEATURE_HOMELAB in event.features),
                         pcContext = PcContextUiState(PanelProtocol.FEATURE_PC_CONTEXT in event.features),
                     )
                 }
@@ -567,6 +568,9 @@ internal class PanelSessionCoordinator(
                 if (PanelProtocol.FEATURE_AI_USAGE in hostFeatures) it.copy(aiUsage = it.aiUsage.copy(usage = event.state)) else it
             }
 
+            is PanelConnectionEvent.HomelabStateReceived -> _uiState.update {
+                if (PanelProtocol.FEATURE_HOMELAB in hostFeatures) it.copy(homelab = it.homelab.copy(state = event.state)) else it
+            }
             is PanelConnectionEvent.PcContextReceived -> _uiState.update {
                 if (PanelProtocol.FEATURE_PC_CONTEXT in hostFeatures) it.copy(pcContext = it.pcContext.copy(state = event.state)) else it
             }
@@ -610,7 +614,7 @@ internal class PanelSessionCoordinator(
                 streamDeckController.onDisconnected()
                 loopMediaController.onDisconnected()
                 audioMixerController.onDisconnected()
-                _uiState.update { it.copy(aiUsage = it.aiUsage.copy(usage = null), pcContext = it.pcContext.copy(state = null)) }
+                _uiState.update { it.withoutPcReadings() }
                 reconcileVideoLifecycle()
             }
         }

@@ -144,8 +144,11 @@ internal static class PanelHostApplication
             provider.GetRequiredService<ILogger<LocalIntegrationService>>(),
             permissions: provider.GetRequiredService<ClaudePermissionBroker>(),
             termination: provider.GetRequiredService<ProcessTerminationService>(),
+            homelab: provider.GetRequiredService<HomelabService>(),
             pageExists: id => id is "computer" or "processes" or "notices" ||
                 provider.GetRequiredService<PanelHostStreamDeck>().Service.Snapshot.Layout?.Pages.Any(page => page.Id == id) == true));
+        services.AddSingleton(provider => new HomelabService(provider.GetRequiredService<LocalIntegrationSettingsStore>(),
+            new HomelabSource(), log: provider.GetRequiredService<ILogger<HomelabService>>()));
         services.AddSingleton<ClaudePermissionBroker>();
         services.AddSingleton<IProcessTerminationTargets, WindowsProcessTerminationTargets>();
         services.AddSingleton<ProcessTerminationService>();
@@ -265,7 +268,8 @@ internal static class PanelHostApplication
             loopMediaService: provider.GetRequiredService<LoopMediaService>(),
             audioMixer: provider.GetRequiredService<AudioMixerService>(),
             aiUsage: provider.GetRequiredService<AiUsageService>(),
-            pcContext: provider.GetRequiredService<PcContextService>()));
+            pcContext: provider.GetRequiredService<PcContextService>(),
+            homelab: provider.GetRequiredService<HomelabService>()));
         services.AddSingleton<PanelHostServer>(provider => new(
             provider.GetRequiredService<PanelClientSession>(),
             provider.GetRequiredService<IPanelTransport>().Listen(PanelChannelId.Control),

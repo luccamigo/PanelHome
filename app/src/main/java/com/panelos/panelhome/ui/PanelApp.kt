@@ -74,6 +74,7 @@ import com.panelos.panelhome.ui.monitoring.ComputerScreen
 import com.panelos.panelhome.ui.monitoring.ComputerDetailScreen
 import com.panelos.panelhome.ui.monitoring.ProcessesScreen
 import com.panelos.panelhome.ui.theme.LocalPanelReducedMotion
+import com.panelos.panelhome.ui.homelab.HomelabScreen
 import com.panelos.panelhome.ui.usage.UsageScreen
 
 @Composable
@@ -109,6 +110,7 @@ internal fun PanelApp(
         hasMedia = loopMedia.hasPage,
         hasAudio = uiState.audioMixer.negotiated && monitoring.preferences.audioPage,
         hasUsage = uiState.aiUsage.negotiated && monitoring.preferences.usagePage,
+        hasHomelab = uiState.homelab.negotiated && monitoring.preferences.homelabPage,
     )
     var requestedPage by remember { mutableStateOf<Int?>(null) }
     var computerTab by remember { mutableStateOf(ComputerTab.CHARTS) }
@@ -118,9 +120,10 @@ internal fun PanelApp(
         layout.alertsPage?.let { put("notices", it) }
         layout.audioPage?.let { put("audio", it) }
         layout.usagePage?.let { put("usage", it) }
+        layout.homelabPage?.let { put("homelab", it) }
     }
     val pageNames = pageRoutes.mapValues { (key, _) -> when (key) {
-        "computer" -> "Computador"; "processes" -> "Processos"; "notices" -> "Avisos"; "audio" -> "Áudio"; "usage" -> "Uso"
+        "computer" -> "Computador"; "processes" -> "Processos"; "notices" -> "Avisos"; "audio" -> "Áudio"; "usage" -> "Uso"; "homelab" -> "Homelab"
         else -> streamDeck.pages.find { it.id == key }?.name ?: key
     } }
     // What the automatic page change calls each page. Processos is a tab of Computador, so it has no key here.
@@ -238,6 +241,7 @@ internal fun PanelApp(
                             page == layout.alertsPage -> PageTitle(stringResource(R.string.nav_alerts))
                             page == layout.audioPage -> PageTitle(stringResource(R.string.nav_audio))
                             page == layout.usagePage -> PageTitle(stringResource(R.string.nav_usage))
+                            page == layout.homelabPage -> PageTitle(stringResource(R.string.nav_homelab))
                             layout.isShortcutsPage(page) -> PageTitle(stringResource(R.string.streamdeck_title)) {
                                 if (streamDeck.pages.size > 1) {
                                     PageChips(
@@ -298,6 +302,9 @@ internal fun PanelApp(
                             audioActions, onRetryConnection, viewModel::openSettings)
                     } else if (page == layout.usagePage) {
                         if (visible) UsageScreen(uiState.aiUsage.usage, uiState.connectionStatus, currentTimeMillis,
+                            onRetryConnection, viewModel::openSettings)
+                    } else if (page == layout.homelabPage) {
+                        if (visible) HomelabScreen(uiState.homelab.state, uiState.connectionStatus, currentTimeMillis,
                             onRetryConnection, viewModel::openSettings)
                     } else if (streamDeckIndex != null) {
                         if (streamDeckPage == null) {

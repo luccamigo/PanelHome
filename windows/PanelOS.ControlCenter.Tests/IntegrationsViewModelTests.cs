@@ -212,6 +212,51 @@ public sealed class IntegrationsViewModelTests
         Assert.AreEqual(own, File.ReadAllText(fixture.Settings));
     }
 
+    [TestMethod]
+    public async Task HomelabTokenIsSentOnceAndEmptiedOnlyWhenItWorked()
+    {
+        using var fixture = new Fixture();
+        await fixture.Model.RefreshAsync(CancellationToken.None);
+        await fixture.Model.ConnectHomelabCommand.ExecuteAsync(CancellationToken.None);
+        Assert.AreEqual(1, fixture.Admin.Requests.Count, "No token, nothing to send");
+        fixture.Model.HomelabAddress = "https://100.64.0.1:9443";
+        fixture.Model.HomelabToken = "cpz_fictional_token_for_tests";
+        fixture.Admin.Result = fixture.Admin.Result with { Error = "homelab_unreachable" };
+        await fixture.Model.ConnectHomelabCommand.ExecuteAsync(CancellationToken.None);
+        Assert.AreEqual("cpz_fictional_token_for_tests", fixture.Model.HomelabToken);
+        StringAssert.Contains(fixture.Model.Outcome, "Nada foi salvo");
+        Assert.IsFalse(fixture.Model.DisconnectHomelabCommand.CanExecute(null));
+        fixture.Admin.Result = fixture.Admin.Result with { Error = null, HomelabState = "ready", HomelabAddress = "https://100.64.0.1:9443/" };
+        await fixture.Model.ConnectHomelabCommand.ExecuteAsync(CancellationToken.None);
+        var sent = fixture.Admin.Requests[^1];
+        Assert.AreEqual("cpz_fictional_token_for_tests", sent.Token);
+        Assert.IsFalse(sent.ToString().Contains("cpz_", StringComparison.Ordinal));
+        Assert.AreEqual("", fixture.Model.HomelabToken);
+        Assert.AreEqual("https://100.64.0.1:9443/", fixture.Model.HomelabAddress);
+        Assert.AreEqual(PanelStatusLevel.Good, fixture.Model.HomelabLevel);
+        await fixture.Model.DisconnectHomelabCommand.ExecuteAsync(CancellationToken.None);
+        Assert.AreEqual("homelab.connect", fixture.Admin.Requests[^1].Action, "Declined");
+        fixture.Confirmation.Answer = true;
+        await fixture.Model.DisconnectHomelabCommand.ExecuteAsync(CancellationToken.None);
+        Assert.AreEqual("homelab.disconnect", fixture.Admin.Requests[^1].Action);
+    }
+
+    [TestMethod]
+    public async Task HomelabRefreshNeverErasesWhatIsBeingTyped()
+    {
+        using var fixture = new Fixture();
+        fixture.Admin.Result = fixture.Admin.Result with { HomelabRepositories = ["owner/one"] };
+        await fixture.Model.RefreshAsync(CancellationToken.None);
+        Assert.AreEqual("owner/one", fixture.Model.HomelabRepositories);
+        fixture.Model.HomelabRepositories = "owner/one\r\nowner/tw";
+        fixture.Model.HomelabAddress = "https://100.";
+        await fixture.Model.RefreshAsync(CancellationToken.None);
+        Assert.AreEqual("owner/one\r\nowner/tw", fixture.Model.HomelabRepositories);
+        Assert.AreEqual("https://100.", fixture.Model.HomelabAddress);
+        await fixture.Model.ApplyRepositoriesCommand.ExecuteAsync(CancellationToken.None);
+        CollectionAssert.AreEqual(new[] { "owner/one", "owner/tw" }, fixture.Admin.Requests[^1].Repositories!.ToArray());
+    }
+
     private sealed class Fixture : IDisposable
     {
         private readonly string _root = Path.Combine(Path.GetTempPath(), "panelos-integrations-ui-" + Guid.NewGuid().ToString("N"));

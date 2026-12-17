@@ -23,6 +23,9 @@ public sealed class IntegrationsViewModel : ObservableObject
     /// <summary>The open dialog is about the quota reading, not the permission hook.</summary>
     private bool _usageDialog;
     private string _exampleKind = "curl";
+    private string _homelabState = "off", _homelabAddress = "", _homelabRepositories = "", _homelabToken = "";
+    /// <summary>What the PanelHost last said. A field that differs is being typed and the refresh leaves it alone.</summary>
+    private string _savedAddress = "", _savedRepositories = "";
     private long _keyGeneration;
 
     public IntegrationsViewModel(ILocalIntegrationAdmin admin, ClaudeHookInstaller installer, ClaudeHookInstaller usage,
@@ -37,6 +40,10 @@ public sealed class IntegrationsViewModel : ObservableObject
         TestPermissionCommand = Command(TestPermissionAsync);
         ApplyTimeoutCommand = Command(ct => SendAsync(new("configure", PermissionTimeoutSeconds: PermissionTimeout), ct));
         ToggleProcessesCommand = Command(ToggleProcessesAsync, () => ProcessReviewed);
+        ConnectHomelabCommand = Command(ConnectHomelabAsync);
+        DisconnectHomelabCommand = Command(DisconnectHomelabAsync, () => _savedAddress.Length > 0);
+        ApplyRepositoriesCommand = Command(ct => SendAsync(new("homelab.repositories")
+        { Repositories = HomelabRepositories.Split(['\n', '\r', ',', ';', ' '], StringSplitOptions.RemoveEmptyEntries) }, ct));
         PreviewInstallCommand = new RelayCommand(PreviewInstall, () => !DialogOpen && !_hookInstalled);
         PreviewRemovalCommand = new RelayCommand(PreviewRemoval, () => !DialogOpen && _hookInstalled);
         PreviewUsageOnCommand = new RelayCommand(PreviewUsageOn, () => !DialogOpen && !_usageOn);
@@ -57,6 +64,9 @@ public sealed class IntegrationsViewModel : ObservableObject
     public AsyncRelayCommand TestPermissionCommand { get; }
     public AsyncRelayCommand ApplyTimeoutCommand { get; }
     public AsyncRelayCommand ToggleProcessesCommand { get; }
+    public AsyncRelayCommand ConnectHomelabCommand { get; }
+    public AsyncRelayCommand DisconnectHomelabCommand { get; }
+    public AsyncRelayCommand ApplyRepositoriesCommand { get; }
     public RelayCommand PreviewInstallCommand { get; }
     public RelayCommand PreviewRemovalCommand { get; }
     public RelayCommand PreviewUsageOnCommand { get; }
@@ -81,6 +91,23 @@ public sealed class IntegrationsViewModel : ObservableObject
         "Erro" => PanelStatusLevel.Bad,
         "Falta a chave" or "Indisponível" => PanelStatusLevel.Warning,
         _ => PanelStatusLevel.Neutral,
+    };
+    public string HomelabAddress { get => _homelabAddress; set => SetProperty(ref _homelabAddress, value); }
+    /// <summary>Typed by the user, sent once and then emptied. Never comes back from the PanelHost.</summary>
+    public string HomelabToken { get => _homelabToken; set => SetProperty(ref _homelabToken, value); }
+    public string HomelabRepositories { get => _homelabRepositories; set => SetProperty(ref _homelabRepositories, value); }
+    public string HomelabStatus => _homelabState switch
+    {
+        "off" => "Zelador não conectado",
+        "waiting" => "Conectado · lê quando o tablet estiver ligado",
+        "ready" => "Conectado",
+        "unreachable" => "O Zelador não respondeu",
+        "refused" => "O Zelador recusou o token. Crie outro e conecte de novo",
+        _ => "Não consegui confirmar o estado",
+    };
+    public PanelStatusLevel HomelabLevel => _homelabState switch
+    {
+        "ready" => PanelStatusLevel.Good, "unreachable" => PanelStatusLevel.Warning, "refused" => PanelStatusLevel.Bad, _ => PanelStatusLevel.Neutral,
     };
     public string Port { get => _port; set { if (SetProperty(ref _port, value)) OnPropertyChanged(nameof(Example)); } }
     public string KeyLabel { get => _keyLabel; private set => SetProperty(ref _keyLabel, value); }
@@ -158,7 +185,8 @@ public sealed class IntegrationsViewModel : ObservableObject
             finally { IsBusy = false; }
         }, () => !IsBusy && Available && (canExecute?.Invoke() ?? true));
 
-    private async Task SendAsync(LocalIntegrationAdminRequest request, CancellationToken token)
+    /// <summary>True when the PanelHost did it.</summary>
+    private async Task<bool> SendAsync(LocalIntegrationAdminRequest request, CancellationToken token)
     {
         var result = await _admin.SendAsync(request, token).ConfigureAwait(true);
         Apply(result);
@@ -169,12 +197,34 @@ public sealed class IntegrationsViewModel : ObservableObject
             "disabled" => "Os avisos estão desligados ou falta a chave.",
             "tablet_disconnected" => "O tablet não está conectado.",
             "invalid_port" => "Escolha uma porta entre 1024 e 65535.",
+            "homelab_address" => "Use o endereço do Zelador na Tailscale, como https://100.64.0.1:9443.",
+            "homelab_token" => "Isso não parece um token do Zelador. Ele começa com cpz_.",
+            "homelab_refused" => "O Zelador recusou esse token. Confira se ele ainda vale.",
+            "homelab_unreachable" => "Não consegui ler o Zelador nesse endereço. Confira se a Tailscale está ligada e se o endereço abre no navegador. Nada foi salvo.",
+            "homelab_repositories" => "Escreva até 3 repositórios, um por linha, no formato dono/nome.",
             _ => "O PanelHost recusou a operação. Confira a configuração.",
         };
         if (request.Action == "test_notice" && result.Error is null) Outcome = "Aviso enviado. Procure no tablet; se estiver desconectado, ele espera na fila.";
         if (request.Action == "rotate_key") OneTimeKey = result.OneTimeKey;
+        return result.Error is null;
     }
 
+    private async Task ConnectHomelabAsync(CancellationToken token)
+    {
+        if (HomelabToken.Trim().Length == 0) { Outcome = "Cole o token de acesso do Zelador."; return; }
+        Outcome = "Conectando ao Zelador…";
+        // A refused token stays in the field: Zelador shows it only once, and the address may be what is wrong.
+        if (await SendAsync(new("homelab.connect") { Address = HomelabAddress, Token = HomelabToken }, token).ConfigureAwait(true))
+        {
+            HomelabToken = "";
+            Outcome = "Zelador conectado. O tablet mostra os containers na página Homelab.";
+        }
+    }
+    private async Task DisconnectHomelabAsync(CancellationToken token)
+    {
+        if (!_confirmation.Confirm("Desconectar do Zelador?", "O PanelOS apaga o token deste PC e o tablet deixa de mostrar o servidor. Para cancelar o token, revogue-o no Zelador.")) return;
+        if (await SendAsync(new("homelab.disconnect"), token).ConfigureAwait(true)) Outcome = "Zelador desconectado. O token foi apagado deste PC.";
+    }
     private Task ToggleNoticesAsync(CancellationToken token)
     {
         if (NoticesEnabled && !_confirmation.Confirm("Desligar os avisos?", "A chave atual deixa de funcionar. Ao ligar de novo, gere outra e atualize seus programas.")) return Task.CompletedTask;
@@ -217,6 +267,7 @@ public sealed class IntegrationsViewModel : ObservableObject
         PermissionTimeout = result.PermissionTimeoutSeconds;
         ProcessReviewed = result.ProcessTerminationReviewed; ProcessesEnabled = result.ProcessTerminationEnabled;
         OnPropertyChanged(nameof(ProcessReason));
+        ApplyHomelab(result);
         (NoticeStatus, NoticeDetail) = result.State switch
         {
             "listening" => ("Ouvindo", "Aceitando pedidos feitos neste PC."),
@@ -228,6 +279,16 @@ public sealed class IntegrationsViewModel : ObservableObject
         };
         OnPropertyChanged(nameof(NoticeLevel));
         RaiseCommands();
+    }
+
+    private void ApplyHomelab(LocalIntegrationAdminResult result)
+    {
+        _homelabState = result.HomelabState;
+        OnPropertyChanged(nameof(HomelabStatus)); OnPropertyChanged(nameof(HomelabLevel));
+        var address = result.HomelabAddress ?? "";
+        if (address != _savedAddress) { _savedAddress = address; HomelabAddress = address; }
+        var repositories = string.Join(Environment.NewLine, result.HomelabRepositories);
+        if (repositories != _savedRepositories) { _savedRepositories = repositories; HomelabRepositories = repositories; }
     }
 
     public void ClearSensitive() { OneTimeKey = null; }
@@ -358,7 +419,8 @@ public sealed class IntegrationsViewModel : ObservableObject
     private void RaiseCommands()
     {
         foreach (var command in new[] { ToggleNoticesCommand, RotateKeyCommand, ApplyPortCommand, TestNoticeCommand,
-            TestPermissionCommand, ApplyTimeoutCommand, ToggleProcessesCommand }) command.RaiseCanExecuteChanged();
+            TestPermissionCommand, ApplyTimeoutCommand, ToggleProcessesCommand,
+            ConnectHomelabCommand, DisconnectHomelabCommand, ApplyRepositoriesCommand }) command.RaiseCanExecuteChanged();
         PreviewInstallCommand.RaiseCanExecuteChanged(); PreviewRemovalCommand.RaiseCanExecuteChanged();
         PreviewUsageOnCommand.RaiseCanExecuteChanged(); PreviewUsageOffCommand.RaiseCanExecuteChanged();
         ConfirmHookCommand.RaiseCanExecuteChanged(); ViewHookCommand.RaiseCanExecuteChanged();

@@ -10,6 +10,7 @@ import com.panelos.panelhome.domain.model.PanelData
 import com.panelos.panelhome.domain.model.PanelMode
 import com.panelos.panelhome.domain.model.StreamDeckLayout
 import com.panelos.panelhome.domain.protocol.AiUsageStateMessage
+import com.panelos.panelhome.domain.protocol.HomelabStateMessage
 import com.panelos.panelhome.domain.protocol.LoopMediaKind
 import com.panelos.panelhome.domain.protocol.PcContextStateMessage
 import java.io.File
@@ -37,16 +38,25 @@ data class PanelUiState(
     val loopMedia: LoopMediaUiState = LoopMediaUiState(),
     val audioMixer: AudioMixerUiState = AudioMixerUiState(),
     val aiUsage: AiUsageUiState = AiUsageUiState(),
+    val homelab: HomelabUiState = HomelabUiState(),
     val pcContext: PcContextUiState = PcContextUiState(),
     val pageRules: PageRulesState = PageRulesState(),
     /** The dim clock is on because of the hour. [mode] is AMBIENT meanwhile. */
     val nightClock: Boolean = false,
     /** FPS of the app in front on the PC. Born [FpsState.Unavailable]: nothing produces it yet. */
     val fps: FpsState = FpsState.Unavailable,
-)
+) {
+    /** What only the connected PC can say. The pages stay; their numbers go. */
+    internal fun withoutPcReadings() = copy(
+        aiUsage = aiUsage.copy(usage = null), homelab = homelab.copy(state = null), pcContext = pcContext.copy(state = null),
+    )
+}
 
 /** What is going on at the PC. [state] is null until it speaks, and again when the connection drops. */
 data class PcContextUiState(val negotiated: Boolean = false, val state: PcContextStateMessage? = null)
+
+/** The Homelab page. Same rules as [AiUsageUiState]. */
+data class HomelabUiState(val negotiated: Boolean = false, val state: HomelabStateMessage? = null)
 
 /** The Uso page. */
 data class AiUsageUiState(

@@ -20,6 +20,7 @@ internal sealed class LocalIntegrationService : IAsyncDisposable
     private readonly Func<bool> _isElevated;
     private readonly ClaudePermissionBroker? _permissions;
     private readonly ProcessTerminationService? _termination;
+    private readonly HomelabService? _homelab;
     private readonly Func<string, bool> _pageExists;
     private readonly CancellationTokenSource _shutdown = new();
     private readonly SemaphoreSlim _slots = new(LocalIntegrationLimits.Connections);
@@ -39,11 +40,12 @@ internal sealed class LocalIntegrationService : IAsyncDisposable
 
     internal LocalIntegrationService(LocalIntegrationSettingsStore store, LocalNoticeBroker broker,
         ILogger<LocalIntegrationService>? log = null, Func<bool>? isElevated = null, ClaudePermissionBroker? permissions = null,
-        ProcessTerminationService? termination = null, Func<string, bool>? pageExists = null)
+        ProcessTerminationService? termination = null, Func<string, bool>? pageExists = null, HomelabService? homelab = null)
     {
         _store = store; _broker = broker; _log = log ?? NullLogger<LocalIntegrationService>.Instance;
         _permissions = permissions;
         _termination = termination;
+        _homelab = homelab;
         _pageExists = pageExists ?? (id => id is "computer" or "processes" or "notices");
         _isElevated = isElevated ?? (() => { using var identity = WindowsIdentity.GetCurrent(); return new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator); });
     }
@@ -106,6 +108,11 @@ internal sealed class LocalIntegrationService : IAsyncDisposable
 
     internal async Task<LocalIntegrationAdminResult> AdminAsync(LocalIntegrationAdminRequest request, CancellationToken token)
     {
+        if (_homelab is not null && request.Action.StartsWith("homelab.", StringComparison.Ordinal))
+        {
+            var error = await _homelab.AdminAsync(request, token);
+            lock (_sync) return Result(error: error);
+        }
         if (request.Action != "test_permission") return Admin(request);
         int timeout;
         lock (_sync)
@@ -121,6 +128,7 @@ internal sealed class LocalIntegrationService : IAsyncDisposable
     {
         var today = DateOnly.FromDateTime(DateTime.Now);
         if (_authDay != today) { _authToday = 0; _authDay = today; }
+        var homelab = _homelab?.Status();
         return new(
         _settings.Enabled, _settings.Port, _state, _settings.KeySuffix, _settings.Generation, _lastRequest,
         _authToday, _settings.PermissionTimeoutSeconds, key, error)
@@ -130,6 +138,9 @@ internal sealed class LocalIntegrationService : IAsyncDisposable
             LastPermissionUnixMs = _permissions?.LastRequestUnixMs,
             ProcessTerminationEnabled = _termination?.Enabled == true,
             ProcessTerminationReviewed = _termination?.Reviewed == true,
+            HomelabState = homelab?.State ?? "off",
+            HomelabAddress = homelab?.Address,
+            HomelabRepositories = homelab?.Repositories ?? [],
         };
     }
 

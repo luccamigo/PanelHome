@@ -84,7 +84,7 @@ class ProtocolGoldenFixtureTest {
     }
 
     private fun validControlFixtures(): List<File> =
-        listOf("control", "telemetry", "streamdeck", "loop_media", "audio_mixer", "ai_usage", "pc_context", "errors").flatMap { directory ->
+        listOf("control", "telemetry", "streamdeck", "loop_media", "audio_mixer", "ai_usage", "pc_context", "homelab", "errors").flatMap { directory ->
             File(fixtureRoot(), directory).listFiles()
                 .orEmpty()
                 .filter(File::isFile)

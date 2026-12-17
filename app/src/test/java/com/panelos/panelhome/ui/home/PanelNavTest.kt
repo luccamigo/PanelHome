@@ -123,4 +123,15 @@ class PanelNavTest {
         assertEquals(1, onlyUsage.firstPageOf(NavDestination.USAGE))
         assertNull(full.usagePage)
     }
+
+    @Test
+    fun homelabSitsBetweenUsageAndMediaAndWorksWithoutThem() {
+        val all = full.copy(hasAudio = true, hasUsage = true, hasHomelab = true)
+        assertEquals(listOf(6, 7, 8, 9), listOf(all.audioPage, all.usagePage, all.homelabPage, all.mediaPage))
+        assertEquals(10, all.pageCount)
+        all.destinations.filter { it != NavDestination.SHORTCUTS }.forEach { assertEquals(it, all.destinationOf(all.firstPageOf(it)!!)) }
+        assertEquals(listOf(NavDestination.USAGE, NavDestination.HOMELAB, NavDestination.MEDIA), all.destinations.takeLast(3))
+        assertEquals(1, HomeLayout(streamDeckPageCount = 0, hasHomelab = true).homelabPage)
+        assertNull(full.homelabPage)
+    }
 }

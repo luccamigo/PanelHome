@@ -10,6 +10,16 @@ public sealed record LocalIntegrationAdminRequest(string Action, bool? Enabled =
 {
     public string Type => "local_integrations";
     public int ProtocolVersion => 1;
+
+    /// <summary>Zelador address, for <c>homelab.connect</c>.</summary>
+    public string? Address { get; init; }
+    /// <summary>Zelador access token, for <c>homelab.connect</c>. Goes only to the PanelHost of this user.</summary>
+    public string? Token { get; init; }
+    /// <summary>Public repositories as owner/name, for <c>homelab.repositories</c>.</summary>
+    public IReadOnlyList<string>? Repositories { get; init; }
+
+    /// <summary>A record prints every property; this one may hold a token.</summary>
+    public override string ToString() => $"{nameof(LocalIntegrationAdminRequest)} {{ Action = {Action} }}";
 }
 public sealed record LocalIntegrationAdminResult(bool Enabled, int Port, string State, string? KeySuffix,
     long KeyGeneration, long? LastRequestUnixMs, int RejectedAuthenticationToday,
@@ -20,6 +30,11 @@ public sealed record LocalIntegrationAdminResult(bool Enabled, int Port, string 
     public bool TabletConnected { get; init; }
     public string? LastPermissionDecision { get; init; }
     public long? LastPermissionUnixMs { get; init; }
+
+    /// <summary><c>off</c>, <c>waiting</c>, <c>ready</c>, <c>unreachable</c> or <c>refused</c>.</summary>
+    public string HomelabState { get; init; } = "off";
+    public string? HomelabAddress { get; init; }
+    public IReadOnlyList<string> HomelabRepositories { get; init; } = [];
 }
 
 public interface ILocalIntegrationAdmin
@@ -31,7 +46,13 @@ public sealed class LocalIntegrationAdminClient(string pipeName = PanelHostManag
     public async Task<LocalIntegrationAdminResult> SendAsync(LocalIntegrationAdminRequest request, CancellationToken token = default)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-        timeout.CancelAfter(TimeSpan.FromSeconds(request.Action == "test_permission" ? 125 : 2));
+        timeout.CancelAfter(TimeSpan.FromSeconds(request.Action switch
+        {
+            "test_permission" => 125,
+            // Fetches the certificate and makes a first reading, each with its own limit in the PanelHost.
+            "homelab.connect" => 35,
+            _ => 2,
+        }));
         await using var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
         await pipe.ConnectAsync(timeout.Token).ConfigureAwait(false);
         var json = JsonSerializer.Serialize(request, PanelHostManagementProtocol.JsonOptions) + "\n";

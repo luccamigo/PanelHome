@@ -130,6 +130,12 @@ public sealed class WindowSmokeTests
                         PanelOS.Windows.Management.ClaudeSettingsEntry.UsageStatusLine),
                     new NoClipboard(), new NoConfirmation());
                 model.RefreshAsync(CancellationToken.None).GetAwaiter().GetResult();
+                var typed = new IntegrationsView { DataContext = model };
+                var box = (PasswordBox)typed.FindName("HomelabTokenBox");
+                box.Password = "cpz_fictional";
+                Assert.AreEqual("cpz_fictional", model.HomelabToken);
+                model.HomelabToken = "";
+                Assert.AreEqual("", box.Password, "An accepted token must leave the screen too");
                 foreach (var preview in new[] { model.PreviewInstallCommand, model.PreviewUsageOnCommand })
                 {
                     model.CancelHookCommand.Execute(null);

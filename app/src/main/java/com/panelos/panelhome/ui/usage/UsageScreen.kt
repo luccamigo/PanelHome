@@ -145,7 +145,7 @@ private fun windowName(minutes: Int): String = when {
 
 /** "hoje às 14:30", "dom., 20/12 às 09:00". */
 @Composable
-private fun moment(unixSeconds: Long, nowMillis: Long): String {
+internal fun moment(unixSeconds: Long, nowMillis: Long): String {
     val at = Date(unixSeconds * 1000)
     val locale = LocalConfiguration.current.locales[0]
     val time = SimpleDateFormat("HH:mm", locale).format(at)

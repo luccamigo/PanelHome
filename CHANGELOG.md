@@ -19,6 +19,8 @@ Formato simples, em português. A versão segue `vMAJOR.MINOR.PATCH`.
 - Relógio escuro à noite no tablet: no horário escolhido, depois de 5 minutos sem toque, com o brilho no mínimo.
   Pedidos do Claude Code e avisos de erro continuam aparecendo.
 - Botão em Configurações para prender o tablet no PanelOS, com a fixação de tela do próprio Android.
+- Página Homelab no tablet: containers e alertas do Zelador pela rede Tailscale e testes de até 3 repositórios
+  públicos do GitHub. Só leitura, ligada no Control Center com um token de papel Leitor.
 - Leve deslocamento das páginas do tablet a cada 4 minutos, contra marcas na tela.
 
 ### Corrigido

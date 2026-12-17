@@ -135,6 +135,10 @@ internal fun SettingsScreen(
                                 monitoring.preferences.usagePage,
                                 { onMonitoringPreferences(monitoring.preferences.copy(usagePage = it)) })
                             Separator()
+                            SettingSwitchRow("Página Homelab", "Containers e alertas do Zelador e testes do GitHub, somente para leitura.",
+                                monitoring.preferences.homelabPage,
+                                { onMonitoringPreferences(monitoring.preferences.copy(homelabPage = it)) })
+                            Separator()
                             SettingSwitchRow("Mostrar avisos no modo Desktop", "Informação e sucesso aparecem como uma fita sem capturar toque.",
                                 monitoring.preferences.noticesOnDesktop,
                                 { onMonitoringPreferences(monitoring.preferences.copy(noticesOnDesktop = it)) })

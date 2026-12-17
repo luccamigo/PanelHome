@@ -1,6 +1,7 @@
 package com.panelos.panelhome.data.connection
 
 import com.panelos.panelhome.domain.protocol.AiUsageStateMessage
+import com.panelos.panelhome.domain.protocol.HomelabStateMessage
 import com.panelos.panelhome.domain.protocol.AudioMixerStateMessage
 import com.panelos.panelhome.domain.protocol.CommandMessage
 import com.panelos.panelhome.domain.protocol.PcContextStateMessage
@@ -354,6 +355,9 @@ class TransportPanelConnection(
                     PanelConnectionEvent.AiUsageStateReceived(message),
                 )
 
+                is HomelabStateMessage -> mutableEvents.emit(
+                    PanelConnectionEvent.HomelabStateReceived(message),
+                )
                 is PcContextStateMessage -> mutableEvents.emit(
                     PanelConnectionEvent.PcContextReceived(message),
                 )

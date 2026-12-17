@@ -13,6 +13,7 @@ data class MonitoringPreferences(
     val permissionSound: Boolean = false,
     val audioPage: Boolean = true,
     val usagePage: Boolean = true,
+    val homelabPage: Boolean = true,
     /** Open the page that goes with a situation at the PC. See [PageRule]. */
     val openOnGame: Boolean = true,
     val openOnCall: Boolean = true,

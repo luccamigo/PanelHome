@@ -29,6 +29,7 @@ internal sealed class PanelClientSession
     private static readonly TimeSpan TelemetryInterval = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan AiUsageInterval = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan PcContextInterval = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan HomelabInterval = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan DesktopOperationTeardownTimeout =
         TimeSpan.FromSeconds(5);
 
@@ -42,6 +43,7 @@ internal sealed class PanelClientSession
     private readonly AudioMixerService? _audioMixer;
     private readonly AiUsageService? _aiUsage;
     private readonly PcContextService? _pcContext;
+    private readonly HomelabService? _homelab;
     private readonly VideoSessionLifetime? _videoSessionLifetime;
     private readonly PanelHostRuntimeState? _runtimeState;
     private readonly ILogger<PanelClientSession> _logger;
@@ -80,7 +82,8 @@ internal sealed class PanelClientSession
         LoopMediaService? loopMediaService = null,
         AudioMixerService? audioMixer = null,
         AiUsageService? aiUsage = null,
-        PcContextService? pcContext = null)
+        PcContextService? pcContext = null,
+        HomelabService? homelab = null)
     {
         _telemetryService = telemetryService;
         _mediaService = mediaService;
@@ -102,6 +105,7 @@ internal sealed class PanelClientSession
         _audioMixer = audioMixer;
         _aiUsage = aiUsage;
         _pcContext = pcContext;
+        _homelab = homelab;
     }
 
     public Task HandleAsync(IPanelConnection connection, CancellationToken cancellationToken) =>
@@ -137,6 +141,8 @@ internal sealed class PanelClientSession
                 _aiUsage is not null;
             var supportsPcContext = hello.SupportsFeature(ProtocolFeatures.PcContext) &&
                 _pcContext is not null;
+            var supportsHomelab = hello.SupportsFeature(ProtocolFeatures.Homelab) &&
+                _homelab is not null;
             var negotiatedFeatures = new List<string>();
             var supportsForegroundPresents = hello.SupportsFeature(ProtocolFeatures.ForegroundPresents);
             if (supportsForegroundPresents) negotiatedFeatures.Add(ProtocolFeatures.ForegroundPresents);
@@ -164,6 +170,7 @@ internal sealed class PanelClientSession
             if (supportsAudioMixer) negotiatedFeatures.Add(ProtocolFeatures.AudioMixer);
             if (supportsAiUsage) negotiatedFeatures.Add(ProtocolFeatures.AiUsage);
             if (supportsPcContext) negotiatedFeatures.Add(ProtocolFeatures.PcContext);
+            if (supportsHomelab) negotiatedFeatures.Add(ProtocolFeatures.Homelab);
             managementGeneration = _runtimeState?.ControlConnected(
                 hello.ProtocolVersion,
                 negotiatedFeatures) ?? 0;
@@ -292,6 +299,7 @@ internal sealed class PanelClientSession
             Task? audioMixerSenderTask = null;
             Task? aiUsageSenderTask = null;
             Task? pcContextSenderTask = null;
+            Task? homelabSenderTask = null;
             Task? audioMixerCommandTask = null;
             var audioMixerLease = supportsAudioMixer ? new object() : null;
 
@@ -417,6 +425,11 @@ internal sealed class PanelClientSession
                     pcContextSenderTask = SendChangesAsync(connection, _pcContext!.Read, PcContextInterval, sessionCancellation.Token);
                 }
 
+                if (supportsHomelab)
+                {
+                    homelabSenderTask = SendChangesAsync(connection, _homelab!.Read, HomelabInterval, sessionCancellation.Token);
+                }
+
                 if (supportsStreamDeck)
                 {
                     streamDeckSenderTask = SendStreamDeckLayoutsAsync(
@@ -440,6 +453,7 @@ internal sealed class PanelClientSession
                         audioMixerCommandTask,
                         aiUsageSenderTask,
                         pcContextSenderTask,
+                        homelabSenderTask,
                     }
                         .OfType<Task>());
             }
@@ -503,7 +517,8 @@ internal sealed class PanelClientSession
                     audioMixerSenderTask,
                     audioMixerCommandTask,
                     aiUsageSenderTask,
-                    pcContextSenderTask);
+                    pcContextSenderTask,
+                    homelabSenderTask);
 
                 _logger.LogInformation(
                     "PanelHome control session disconnected; session={Session}",
@@ -613,6 +628,8 @@ internal sealed class PanelClientSession
             features.Add(ProtocolFeatures.AiUsage);
         if (_pcContext is not null && hello.SupportsFeature(ProtocolFeatures.PcContext))
             features.Add(ProtocolFeatures.PcContext);
+        if (_homelab is not null && hello.SupportsFeature(ProtocolFeatures.Homelab))
+            features.Add(ProtocolFeatures.Homelab);
 
         await connection.WriteAsync(
             new HelloAckMessage

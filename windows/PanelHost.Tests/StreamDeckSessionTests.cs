@@ -457,7 +457,8 @@ public sealed class StreamDeckSessionTests
             LoopMediaService? loopMediaService = null,
             AudioMixerService? audioMixer = null,
             AiUsageService? aiUsage = null,
-            PcContextService? pcContext = null)
+            PcContextService? pcContext = null,
+            HomelabService? homelab = null)
         {
             var ownsRuntime = runtime is null;
             runtime ??= CreateRuntime(maximumIconBytes);
@@ -483,7 +484,8 @@ public sealed class StreamDeckSessionTests
                 loopMediaService: loopMediaService,
                 audioMixer: audioMixer,
                 aiUsage: aiUsage,
-                pcContext: pcContext);
+                pcContext: pcContext,
+                homelab: homelab);
             var sessionTask = session.HandleAsync(
                 new StreamPanelConnection(
                     PanelChannelId.Control,

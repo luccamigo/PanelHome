@@ -113,6 +113,7 @@ object PanelProtocolJson {
 
             is AudioMixerStateMessage -> AudioMixerJson.encode(json, message)
             is AiUsageStateMessage -> AiUsageJson.encode(json, message)
+            is HomelabStateMessage -> HomelabJson.encode(json, message)
             is PcContextStateMessage -> PcContextJson.encode(json, message)
 
             is StreamDeckLayoutMessage -> json
@@ -368,6 +369,7 @@ object PanelProtocolJson {
 
                 PanelMessageType.AUDIO_MIXER_STATE -> rejectingInvalid { AudioMixerJson.decodeState(json) }
                 PanelMessageType.AI_USAGE_STATE -> rejectingInvalid { AiUsageJson.decodeState(json) }
+                PanelMessageType.HOMELAB_STATE -> rejectingInvalid { HomelabJson.decodeState(json) }
                 PanelMessageType.PC_CONTEXT_STATE -> rejectingInvalid { PcContextJson.decodeState(json) }
 
                 PanelMessageType.PING -> PingMessage
@@ -468,7 +470,7 @@ object PanelProtocolJson {
         if (it < 0) throw JSONException("$name must be nonnegative")
     }
 
-    /** loop_media.*, audio_mixer.*, ai_usage.* and pc_context.* content errors drop the message; the session stays up. */
+    /** loop_media.*, audio_mixer.*, ai_usage.*, homelab.* and pc_context.* content errors drop the message; the session stays up. */
     private inline fun <T> rejectingInvalid(block: () -> T): T = try {
         block()
     } catch (error: JSONException) {

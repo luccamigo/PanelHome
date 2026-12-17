@@ -29,6 +29,7 @@ public static class MessageTypes
     public const string AudioMixerState = "audio_mixer.state";
     public const string AiUsageState = "ai_usage.state";
     public const string PcContextState = "pc_context.state";
+    public const string HomelabState = "homelab.state";
 }
 
 public static class ProtocolFeatures
@@ -55,6 +56,9 @@ public static class ProtocolFeatures
 
     /// <summary>Additive: open game and ongoing call, for the automatic page. Host to client only.</summary>
     public const string PcContext = "pc_context";
+
+    /// <summary>Additive: home server and GitHub checks, read by this PC. Host to client only.</summary>
+    public const string Homelab = "homelab";
     public const string ForegroundPresents = "foreground_presents_v1";
 
     /// <summary>Additive: the client accepts up to <c>ProcessListOptions.FullListLimit</c> processes; without it the host keeps the old top 15.</summary>
