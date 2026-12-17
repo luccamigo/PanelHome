@@ -37,7 +37,8 @@ jobs:
           folder="$HOME/.m2/repository/org/robolectric/android-all-instrumented/$version"
           mkdir -p "$folder" && cd "$folder"
           for file in "$name".{jar,jar.sha512,pom,pom.sha512}; do
-            curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o "$file" \
+            curl -fsSL --connect-timeout 20 --speed-limit 50000 --speed-time 30 \
+              --retry 8 --retry-all-errors --retry-delay 5 -o "$file" \
               "https://repo1.maven.org/maven2/org/robolectric/android-all-instrumented/$version/$file"
           done
           for file in "$name".{jar,pom}; do echo "$(cat "$file.sha512")  $file" | sha512sum -c; done
