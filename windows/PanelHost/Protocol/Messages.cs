@@ -31,6 +31,15 @@ public sealed record HelloMessage
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? BuildNumber { get; init; }
 
+    /// <summary>Landscape size of the client's screen, in real pixels.</summary>
+    [JsonPropertyName("displayWidth")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? DisplayWidth { get; init; }
+
+    [JsonPropertyName("displayHeight")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? DisplayHeight { get; init; }
+
     public bool SupportsFeature(string feature) =>
         Features?.Contains(feature, StringComparer.Ordinal) == true;
 }
@@ -270,6 +279,19 @@ public sealed record DesktopStateMessage
     [JsonPropertyName("generation")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? Generation { get; init; }
+
+    [JsonPropertyName("width")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Width { get; init; }
+
+    [JsonPropertyName("height")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Height { get; init; }
+
+    /// <summary>True when the size in use is not the one the client's screen asked for.</summary>
+    [JsonPropertyName("sizeFallback")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? SizeFallback { get; init; }
 }
 
 public sealed record CommandMessage

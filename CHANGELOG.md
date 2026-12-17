@@ -23,6 +23,8 @@ Formato simples, em português. A versão segue `vMAJOR.MINOR.PATCH`.
   públicos do GitHub. Só leitura, ligada no Control Center com um token de papel Leitor.
 - Cartão rotativo no Painel do tablet: Mídia, Uso, Avisos e Homelab no mesmo espaço. Arraste para cima ou para
   baixo, ou espere 15 segundos. Cartões vazios são pulados e, com música tocando, ele fica em Mídia.
+- Modo Desktop abre no tamanho da tela do tablet quando o monitor virtual oferece esse tamanho. Se não oferecer,
+  abre no padrão, e o tablet mostra qual resolução está em uso.
 - Leve deslocamento das páginas do tablet a cada 4 minutos, contra marcas na tela.
 
 ### Corrigido

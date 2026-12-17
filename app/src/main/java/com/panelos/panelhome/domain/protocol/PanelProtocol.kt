@@ -35,6 +35,8 @@ object PanelProtocol {
     /** Additive: the host may send up to [MAX_PROCESS_ITEMS] processes instead of the top 15. */
     const val FEATURE_PROCESSES_FULL = "processes_full_v1"
     const val MAX_PROCESS_ITEMS = 250
+    /** Additive: hello carries the screen size and desktop_state answers with the size in use. */
+    const val FEATURE_DESKTOP_MODE = "desktop_mode_v1"
 
     val CLIENT_FEATURES = listOf(
         FEATURE_MEDIA_ARTWORK,
@@ -53,6 +55,7 @@ object PanelProtocol {
         FEATURE_PC_CONTEXT,
         FEATURE_FOREGROUND_PRESENTS,
         FEATURE_PROCESSES_FULL,
+        FEATURE_DESKTOP_MODE,
     )
 }
 

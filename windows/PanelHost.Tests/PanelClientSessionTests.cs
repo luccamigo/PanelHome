@@ -586,6 +586,57 @@ public sealed class PanelClientSessionTests
     }
 
     [TestMethod]
+    public async Task Desktop_opens_in_the_size_of_the_client_screen_when_negotiated()
+    {
+        await using var desktopService = new FakeDesktopService(TimeSpan.Zero);
+        await using var session = await SessionHarness.StartAsync(
+            new FakeMediaService(),
+            [ProtocolFeatures.Desktop, ProtocolFeatures.DesktopMode],
+            desktopService: desktopService,
+            display: (1920, 1200));
+        Assert.IsTrue(session.HelloAcknowledgement.SupportsFeature(ProtocolFeatures.DesktopMode));
+
+        await session.SendAsync(new CommandMessage { Command = CommandNames.DesktopStart });
+        var running = await session.ReadUntilAsync<DesktopStateMessage>(
+            MessageTypes.DesktopState,
+            state => state.State == DesktopStates.Running);
+
+        Assert.AreEqual(new DesktopRequest(1920, 1200), desktopService.LastStartRequest);
+        Assert.AreEqual((1920, 1200, false), (running.Width, running.Height, running.SizeFallback));
+    }
+
+    [DataTestMethod]
+    [DataRow(true, 0, 0)]
+    [DataRow(true, 1200, 1920)]
+    [DataRow(true, 99999, 1200)]
+    [DataRow(true, 320, 200)]
+    [DataRow(false, 1920, 1200)]
+    public async Task Invalid_or_unnegotiated_screen_size_opens_the_default(
+        bool negotiated, int width, int height)
+    {
+        await using var desktopService = new FakeDesktopService(TimeSpan.Zero);
+        await using var session = await SessionHarness.StartAsync(
+            new FakeMediaService(),
+            negotiated
+                ? [ProtocolFeatures.Desktop, ProtocolFeatures.DesktopMode]
+                : [ProtocolFeatures.Desktop],
+            desktopService: desktopService,
+            display: (width, height));
+        Assert.AreEqual(
+            negotiated,
+            session.HelloAcknowledgement.SupportsFeature(ProtocolFeatures.DesktopMode));
+
+        await session.SendAsync(new CommandMessage { Command = CommandNames.DesktopStart });
+        var running = await session.ReadUntilAsync<DesktopStateMessage>(
+            MessageTypes.DesktopState,
+            state => state.State == DesktopStates.Running);
+
+        Assert.AreEqual(new DesktopRequest(), desktopService.LastStartRequest);
+        Assert.IsNull(running.Width);
+        Assert.IsNull(running.SizeFallback);
+    }
+
+    [TestMethod]
     public async Task Negotiated_touch_receives_running_generation_and_disconnect_cleanup()
     {
         await using var desktopService = new FakeDesktopService(TimeSpan.Zero);
@@ -1079,7 +1130,8 @@ public sealed class PanelClientSessionTests
             ITouchInjectionService? touchService = null,
             Func<IComputerStatsSource>? computerStatsSource = null,
             LocalNoticeBroker? notices = null, ClaudePermissionBroker? permissions = null, ProcessTerminationService? termination = null,
-            LoopMediaService? loopMedia = null)
+            LoopMediaService? loopMedia = null,
+            (int Width, int Height)? display = null)
         {
             using var listener = new TcpListener(IPAddress.Loopback, 0);
             listener.Start();
@@ -1120,6 +1172,8 @@ public sealed class PanelClientSessionTests
             {
                 DeviceName = "PanelOS Test",
                 Features = features,
+                DisplayWidth = display?.Width,
+                DisplayHeight = display?.Height,
             });
             harness.HelloAcknowledgement =
                 await harness.ReadUntilAsync<HelloAckMessage>(MessageTypes.HelloAck);

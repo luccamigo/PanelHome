@@ -65,9 +65,13 @@ import kotlinx.coroutines.withContext
 class TransportPanelConnection(
     private val touchDebugLog: (String) -> Unit = AndroidVideoLogger::debug,
     private val transport: PanelTransport = AdbTcpTransport(),
+    displayWidth: Int? = null,
+    displayHeight: Int? = null,
     private val hello: HelloMessage = HelloMessage(
         buildIdentity = PanelBuildIdentity.current.identity,
         buildNumber = PanelBuildIdentity.current.number,
+        displayWidth = displayWidth,
+        displayHeight = displayHeight,
     ),
 ) : PanelConnection {
     private val mutableEvents = MutableSharedFlow<PanelConnectionEvent>(

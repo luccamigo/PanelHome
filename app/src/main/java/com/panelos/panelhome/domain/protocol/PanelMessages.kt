@@ -1,5 +1,6 @@
 package com.panelos.panelhome.domain.protocol
 
+import com.panelos.panelhome.domain.model.DesktopSize
 import com.panelos.panelhome.domain.model.DesktopStatus
 
 sealed interface PanelMessage {
@@ -12,6 +13,9 @@ data class HelloMessage(
     val features: List<String> = PanelProtocol.CLIENT_FEATURES,
     val buildIdentity: String? = null,
     val buildNumber: Long? = null,
+    /** Landscape size of this screen, in real pixels. */
+    val displayWidth: Int? = null,
+    val displayHeight: Int? = null,
 ) : PanelMessage {
     override val type = PanelMessageType.HELLO
 }
@@ -117,6 +121,8 @@ data class DesktopStateMessage(
     val status: DesktopStatus,
     val errorCode: String? = null,
     val generation: Long? = null,
+    /** Size really in use. Null when the host did not confirm one. */
+    val size: DesktopSize? = null,
 ) : PanelMessage {
     override val type = PanelMessageType.DESKTOP_STATE
 }

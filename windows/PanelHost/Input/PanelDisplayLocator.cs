@@ -16,9 +16,16 @@ internal sealed class WindowsPanelDisplayLocator : IPanelDisplayLocator
         _native = native;
     }
 
-    public bool TryLocate(out PanelDisplayBounds bounds, out string detail)
+    public bool TryLocate(out PanelDisplayBounds bounds, out string detail) =>
+        TryLocate(out bounds, out _, out detail);
+
+    internal bool TryLocate(
+        out PanelDisplayBounds bounds,
+        out DisplayConfigPathSourceInfo sourceInfo,
+        out string detail)
     {
         bounds = default;
+        sourceInfo = default;
         detail = string.Empty;
         for (var attempt = 0; attempt < 3; attempt++)
         {
@@ -50,7 +57,7 @@ internal sealed class WindowsPanelDisplayLocator : IPanelDisplayLocator
                 return false;
             }
 
-            var matches = new List<(PanelDisplayBounds Bounds, string Identity)>();
+            var matches = new List<(PanelDisplayBounds Bounds, DisplayConfigPathSourceInfo Source, string Identity)>();
             foreach (var path in paths.Take(checked((int)pathCount)))
             {
                 var targetName = DisplayConfigTargetDeviceName.Create(path.TargetInfo);
@@ -81,6 +88,7 @@ internal sealed class WindowsPanelDisplayLocator : IPanelDisplayLocator
                 {
                     matches.Add((
                         candidate,
+                        path.SourceInfo,
                         $"friendlyName=\"{targetName.MonitorFriendlyDeviceName}\" " +
                         $"devicePath=\"{targetName.MonitorDevicePath}\""));
                 }
@@ -89,6 +97,7 @@ internal sealed class WindowsPanelDisplayLocator : IPanelDisplayLocator
             if (matches.Count == 1)
             {
                 bounds = matches[0].Bounds;
+                sourceInfo = matches[0].Source;
                 detail = matches[0].Identity;
                 return true;
             }
@@ -101,6 +110,26 @@ internal sealed class WindowsPanelDisplayLocator : IPanelDisplayLocator
 
         detail = "Display configuration changed repeatedly during discovery.";
         return false;
+    }
+
+    /// <summary>Also gives the <c>\\.\DISPLAYn</c> name, which is what the mode change API takes.</summary>
+    internal bool TryLocateDevice(out PanelDisplayBounds bounds, out string deviceName)
+    {
+        deviceName = string.Empty;
+        if (!TryLocate(out bounds, out var source, out _))
+        {
+            return false;
+        }
+
+        var sourceName = DisplayConfigSourceDeviceName.Create(source);
+        if (_native.GetSourceDeviceName(ref sourceName) != 0 ||
+            string.IsNullOrEmpty(sourceName.ViewGdiDeviceName))
+        {
+            return false;
+        }
+
+        deviceName = sourceName.ViewGdiDeviceName;
+        return true;
     }
 
     private static bool IsPanelOsTarget(DisplayConfigTargetDeviceName targetName) =>
@@ -127,6 +156,8 @@ internal interface IDisplayConfigNativeApi
         DisplayConfigModeInfo[] modes);
 
     int GetTargetDeviceName(ref DisplayConfigTargetDeviceName targetName);
+
+    int GetSourceDeviceName(ref DisplayConfigSourceDeviceName sourceName);
 }
 
 internal sealed class WindowsDisplayConfigNativeApi : IDisplayConfigNativeApi
@@ -155,6 +186,9 @@ internal sealed class WindowsDisplayConfigNativeApi : IDisplayConfigNativeApi
 
     public int GetTargetDeviceName(ref DisplayConfigTargetDeviceName targetName) =>
         NativeMethods.DisplayConfigGetDeviceInfo(ref targetName);
+
+    public int GetSourceDeviceName(ref DisplayConfigSourceDeviceName sourceName) =>
+        NativeMethods.DisplayConfigGetDeviceInfo(ref sourceName);
 }
 
 [Flags]
@@ -172,6 +206,7 @@ internal enum DisplayConfigModeInfoType : uint
 
 internal enum DisplayConfigDeviceInfoType : uint
 {
+    GetSourceName = 1,
     GetTargetName = 2,
 }
 
@@ -285,6 +320,27 @@ internal struct DisplayConfigTargetDeviceName
         };
 }
 
+[StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+internal struct DisplayConfigSourceDeviceName
+{
+    internal DisplayConfigDeviceInfoHeader Header;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
+    internal string ViewGdiDeviceName;
+
+    internal static DisplayConfigSourceDeviceName Create(DisplayConfigPathSourceInfo source) =>
+        new()
+        {
+            Header = new DisplayConfigDeviceInfoHeader
+            {
+                Type = DisplayConfigDeviceInfoType.GetSourceName,
+                Size = checked((uint)Marshal.SizeOf<DisplayConfigSourceDeviceName>()),
+                AdapterId = source.AdapterId,
+                Id = source.Id,
+            },
+            ViewGdiDeviceName = string.Empty,
+        };
+}
+
 internal static partial class NativeMethods
 {
     [DllImport("user32.dll")]
@@ -305,6 +361,10 @@ internal static partial class NativeMethods
     [DllImport("user32.dll")]
     internal static extern int DisplayConfigGetDeviceInfo(
         ref DisplayConfigTargetDeviceName requestPacket);
+
+    [DllImport("user32.dll")]
+    internal static extern int DisplayConfigGetDeviceInfo(
+        ref DisplayConfigSourceDeviceName requestPacket);
 }
 
 internal static class NativeErrors

@@ -15,6 +15,7 @@ import com.panelos.panelhome.data.video.VideoClientCloseReason
 import com.panelos.panelhome.data.video.VideoProtocol
 import com.panelos.panelhome.data.video.VideoSessionInfo
 import com.panelos.panelhome.domain.model.ConnectionStatus
+import com.panelos.panelhome.domain.model.DesktopSize
 import com.panelos.panelhome.domain.model.DesktopStatus
 import com.panelos.panelhome.domain.model.DesktopVideoCodec
 import com.panelos.panelhome.domain.model.DesktopVideoStatus
@@ -73,6 +74,19 @@ internal class DesktopSessionBehaviorTest : PanelSessionTestFixture() {
             assertEquals(DesktopStatus.STOPPED, coordinator.uiState.value.desktopStatus)
             assertNull(coordinator.uiState.value.desktopErrorCode)
         }
+    }
+
+    @Test
+    fun sizeInUseIsShownOnlyWhileTheDesktopRuns() {
+        connectWithDesktop()
+        coordinator.openDesktop()
+        val size = DesktopSize(1280, 800, isFallback = true)
+
+        connection.emit(desktopState(DesktopStatus.RUNNING, size = size))
+        assertEquals(size, coordinator.uiState.value.desktopSize)
+
+        connection.emit(desktopState(DesktopStatus.ERROR, DesktopErrorCode.DRIVER_IO_ERROR))
+        assertNull(coordinator.uiState.value.desktopSize)
     }
 
     @Test

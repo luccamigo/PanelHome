@@ -15,6 +15,11 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -22,6 +27,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.panelos.panelhome.R
 import com.panelos.panelhome.domain.model.DesktopTouchEvent
+import com.panelos.panelhome.domain.model.DesktopSize
 import com.panelos.panelhome.domain.model.DesktopStatus
 import com.panelos.panelhome.domain.model.DesktopVideoCodec
 import com.panelos.panelhome.domain.model.DesktopVideoState
@@ -29,6 +35,7 @@ import com.panelos.panelhome.domain.model.DesktopVideoStatus
 import com.panelos.panelhome.domain.protocol.DesktopErrorCode
 import com.panelos.panelhome.domain.video.LatestVideoFrameSource
 import com.panelos.panelhome.domain.video.VideoSurfaceController
+import kotlinx.coroutines.delay
 
 @Composable
 fun DesktopScreen(
@@ -45,9 +52,11 @@ fun DesktopScreen(
     onVideoRenderError: (Long, Long, String, Throwable) -> Unit,
     onDesktopTouch: (DesktopTouchEvent) -> Unit,
     modifier: Modifier = Modifier,
+    size: DesktopSize? = null,
 ) {
     if (status == DesktopStatus.RUNNING) {
         RunningDesktop(
+            size = size,
             videoState = videoState,
             videoFrameStore = videoFrameStore,
             h264Decoder = h264Decoder,
@@ -112,6 +121,7 @@ fun DesktopScreen(
 
 @Composable
 private fun RunningDesktop(
+    size: DesktopSize?,
     videoState: DesktopVideoState,
     videoFrameStore: LatestVideoFrameSource,
     h264Decoder: VideoSurfaceController,
@@ -200,6 +210,10 @@ private fun RunningDesktop(
             }
         }
 
+        if (size != null && videoState.presentedSequence != null) {
+            DesktopSizeNotice(size, Modifier.align(Alignment.TopCenter).padding(24.dp))
+        }
+
         Button(
             onClick = onBackToDashboard,
             modifier = Modifier
@@ -212,6 +226,29 @@ private fun RunningDesktop(
         }
     }
 }
+
+/** Says once, over the first image, which size is in use; longer when it is not the one of this screen. */
+@Composable
+internal fun DesktopSizeNotice(size: DesktopSize, modifier: Modifier = Modifier) {
+    var visible by remember(size) { mutableStateOf(true) }
+    LaunchedEffect(size) {
+        delay(if (size.isFallback) SIZE_FALLBACK_NOTICE_MILLIS else SIZE_NOTICE_MILLIS)
+        visible = false
+    }
+    if (!visible) return
+    VideoStatusOverlay(
+        text = stringResource(
+            if (size.isFallback) R.string.desktop_size_fallback else R.string.desktop_size,
+            size.width,
+            size.height,
+        ),
+        isError = false,
+        modifier = modifier,
+    )
+}
+
+private const val SIZE_NOTICE_MILLIS = 4_000L
+private const val SIZE_FALLBACK_NOTICE_MILLIS = 8_000L
 
 @Composable
 private fun VideoStatusOverlay(

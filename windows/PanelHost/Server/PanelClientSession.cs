@@ -144,6 +144,12 @@ internal sealed class PanelClientSession
             var supportsHomelab = hello.SupportsFeature(ProtocolFeatures.Homelab) &&
                 _homelab is not null;
             var negotiatedFeatures = new List<string>();
+            var supportsDesktopMode = supportsDesktop &&
+                hello.SupportsFeature(ProtocolFeatures.DesktopMode);
+            var desktopRequest = supportsDesktopMode
+                ? CreateDesktopRequest(hello)
+                : new DesktopRequest();
+            if (supportsDesktopMode) negotiatedFeatures.Add(ProtocolFeatures.DesktopMode);
             var supportsForegroundPresents = hello.SupportsFeature(ProtocolFeatures.ForegroundPresents);
             if (supportsForegroundPresents) negotiatedFeatures.Add(ProtocolFeatures.ForegroundPresents);
             var supportsComputerStats = hello.SupportsFeature(ProtocolFeatures.ComputerStats);
@@ -268,7 +274,7 @@ internal sealed class PanelClientSession
 
             void OnDesktopStateChanged(object? sender, DesktopStateChangedEventArgs eventArgs) =>
                 desktopUpdates.Writer.TryWrite(
-                    CreateDesktopStateMessage(eventArgs.State, supportsTouch));
+                    CreateDesktopStateMessage(eventArgs.State, supportsTouch, supportsDesktopMode));
 
             _mediaService.StateChanged += OnMediaStateChanged;
             if (supportsVolume)
@@ -335,7 +341,8 @@ internal sealed class PanelClientSession
                     desktopUpdates.Writer.TryWrite(
                         CreateDesktopStateMessage(
                             _desktopService.Snapshot,
-                            supportsTouch));
+                            supportsTouch,
+                            supportsDesktopMode));
                 }
 
                 if (supportsStreamDeck)
@@ -400,6 +407,8 @@ internal sealed class PanelClientSession
                         desktopCommands.Reader,
                         desktopUpdates.Writer,
                         supportsTouch,
+                        supportsDesktopMode,
+                        desktopRequest,
                         sessionCancellation.Token);
                 }
 
@@ -619,6 +628,7 @@ internal sealed class PanelClientSession
 
         if (hello.SupportsFeature(ProtocolFeatures.ForegroundPresents)) features.Add(ProtocolFeatures.ForegroundPresents);
         if (hello.SupportsFeature(ProtocolFeatures.ProcessesFull)) features.Add(ProtocolFeatures.ProcessesFull);
+        if (hello.SupportsFeature(ProtocolFeatures.DesktopMode)) features.Add(ProtocolFeatures.DesktopMode);
 
         if (_loopMediaService is not null && hello.SupportsFeature(ProtocolFeatures.LoopMedia))
             features.Add(ProtocolFeatures.LoopMedia);
@@ -1197,6 +1207,8 @@ internal sealed class PanelClientSession
         ChannelReader<DesktopCommand> commands,
         ChannelWriter<DesktopStateMessage> desktopStates,
         bool supportsTouch,
+        bool supportsDesktopMode,
+        DesktopRequest startRequest,
         CancellationToken cancellationToken)
     {
         await foreach (var command in commands.ReadAllAsync(cancellationToken))
@@ -1205,6 +1217,8 @@ internal sealed class PanelClientSession
                 command,
                 desktopStates,
                 supportsTouch,
+                supportsDesktopMode,
+                startRequest,
                 cancellationToken);
         }
     }
@@ -1213,6 +1227,8 @@ internal sealed class PanelClientSession
         DesktopCommand command,
         ChannelWriter<DesktopStateMessage> desktopStates,
         bool supportsTouch,
+        bool supportsDesktopMode,
+        DesktopRequest startRequest,
         CancellationToken cancellationToken)
     {
         DesktopServiceSnapshot snapshot;
@@ -1224,13 +1240,19 @@ internal sealed class PanelClientSession
             if (command == DesktopCommand.Start)
             {
                 var result = await _desktopService.StartAsync(
-                    new DesktopRequest(),
+                    startRequest,
                     cancellationToken);
                 succeeded = result.Succeeded;
                 alreadyInRequestedState = result.AlreadyRunning;
                 snapshot = new DesktopServiceSnapshot(
                     result.State,
                     result.ErrorCode);
+                // The result has no size; the service's snapshot has the confirmed one.
+                var current = _desktopService.Snapshot;
+                if (result.State == DesktopServiceState.Running && current.State == result.State)
+                {
+                    snapshot = current;
+                }
                 if (!succeeded)
                 {
                     snapshot = new DesktopServiceSnapshot(
@@ -1269,7 +1291,8 @@ internal sealed class PanelClientSession
                 new DesktopServiceSnapshot(
                     DesktopServiceState.Error,
                     DesktopErrorCodes.InternalError),
-                supportsTouch));
+                supportsTouch,
+                supportsDesktopMode));
             return;
         }
 
@@ -1302,12 +1325,21 @@ internal sealed class PanelClientSession
 
         desktopStates.TryWrite(CreateDesktopStateMessage(
             snapshot,
-            supportsTouch));
+            supportsTouch,
+            supportsDesktopMode));
     }
+
+    /// <summary>A missing or absurd size is ignored: the desktop then opens in the default one.</summary>
+    private static DesktopRequest CreateDesktopRequest(HelloMessage hello) =>
+        hello is { DisplayWidth: >= 640 and <= 3840, DisplayHeight: >= 480 and <= 2160 } &&
+            hello.DisplayWidth >= hello.DisplayHeight
+            ? new DesktopRequest(hello.DisplayWidth, hello.DisplayHeight)
+            : new DesktopRequest();
 
     private DesktopStateMessage CreateDesktopStateMessage(
         DesktopServiceSnapshot snapshot,
-        bool supportsTouch)
+        bool supportsTouch,
+        bool supportsDesktopMode)
     {
         if (supportsTouch)
         {
@@ -1316,7 +1348,8 @@ internal sealed class PanelClientSession
 
         return DesktopProtocolMapper.CreateStateMessage(
             snapshot,
-            supportsTouch ? _touchInjectionService.ActiveGeneration : null);
+            supportsTouch ? _touchInjectionService.ActiveGeneration : null,
+            supportsDesktopMode);
     }
 
     private bool ShouldLogTouchReceive(DesktopTouchAction action)

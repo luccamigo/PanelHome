@@ -250,6 +250,8 @@ public sealed class DesktopTouchInjectionTests
         Assert.IsTrue(locator.TryLocate(out var bounds, out var detail));
         Assert.AreEqual(new PanelDisplayBounds(-1280, -120, 1280, 800), bounds);
         StringAssert.Contains(detail, "PanelOS");
+        Assert.IsTrue(locator.TryLocateDevice(out _, out var deviceName));
+        Assert.AreEqual(@"\\.\DISPLAY8", deviceName, "never the user's own monitor");
     }
 
     [TestMethod]
@@ -431,6 +433,12 @@ internal sealed class FakeDisplayConfigNativeApi(
         targetName.MonitorDevicePath = targetName.Header.Id == panelTargetId
             ? @"\\?\DISPLAY#PNL0001#TEST"
             : @"\\?\DISPLAY#OTHER#TEST";
+        return 0;
+    }
+
+    public int GetSourceDeviceName(ref DisplayConfigSourceDeviceName sourceName)
+    {
+        sourceName.ViewGdiDeviceName = $@"\\.\DISPLAY{sourceName.Header.Id}";
         return 0;
     }
 }

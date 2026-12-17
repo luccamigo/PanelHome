@@ -16,6 +16,7 @@ internal sealed class PanelDisplayDriverDesktopService : IDesktopService
     private readonly IPanelDisplayDriverClient _driverClient;
     private readonly TextWriter _log;
     private readonly int? _captureTargetFps;
+    private readonly IPanelDisplayModeSelector? _modeSelector;
     private readonly SemaphoreSlim _transitionLock = new(1, 1);
 
     private DesktopServiceSnapshot _snapshot = new(DesktopServiceState.Stopped);
@@ -25,7 +26,8 @@ internal sealed class PanelDisplayDriverDesktopService : IDesktopService
     internal PanelDisplayDriverDesktopService(
         IPanelDisplayDriverClient driverClient,
         TextWriter? log = null,
-        int? captureTargetFps = null)
+        int? captureTargetFps = null,
+        IPanelDisplayModeSelector? modeSelector = null)
     {
         ArgumentNullException.ThrowIfNull(driverClient);
         if (captureTargetFps is { } targetFps && targetFps is not (30 or 45 or 60))
@@ -36,6 +38,7 @@ internal sealed class PanelDisplayDriverDesktopService : IDesktopService
         _driverClient = driverClient;
         _log = log ?? Console.Out;
         _captureTargetFps = captureTargetFps;
+        _modeSelector = modeSelector;
         if (driverClient is IPanelDisplayBrokerConnection brokerConnection)
         {
             brokerConnection.Disconnected += OnBrokerDisconnected;
@@ -58,7 +61,7 @@ internal sealed class PanelDisplayDriverDesktopService : IDesktopService
         ObjectDisposedException.ThrowIf(
             Volatile.Read(ref _disposeStarted) != 0,
             this);
-        return StartCoreAsync(cancellationToken);
+        return StartCoreAsync(request, cancellationToken);
     }
 
     public Task<DesktopStopResult> StopAsync(
@@ -107,6 +110,7 @@ internal sealed class PanelDisplayDriverDesktopService : IDesktopService
     }
 
     private async Task<DesktopStartResult> StartCoreAsync(
+        DesktopRequest request,
         CancellationToken cancellationToken)
     {
         // Always return a Task before entering native I/O so the caller can
@@ -143,7 +147,9 @@ internal sealed class PanelDisplayDriverDesktopService : IDesktopService
 
             if (driverMayBeConnected)
             {
-                PublishState(RunningSnapshot(status));
+                // Never change the size under a monitor that is already in use.
+                PublishState(await WithConfirmedModeAsync(
+                    RunningSnapshot(status), request, apply: false, cancellationToken));
                 return StartResult(succeeded: true, alreadyRunning: true);
             }
 
@@ -187,7 +193,17 @@ internal sealed class PanelDisplayDriverDesktopService : IDesktopService
                     "GET_STATUS did not confirm a connected monitor");
             }
 
-            PublishState(RunningSnapshot(confirmedStatus));
+            // Before Running: the video only opens after this, so it never sees the size change.
+            var running = await WithConfirmedModeAsync(
+                RunningSnapshot(confirmedStatus), request, apply: true, cancellationToken);
+            if (Volatile.Read(ref _brokerDisconnected) != 0)
+            {
+                return FailStart(
+                    DesktopErrorCodes.BrokerDisconnected,
+                    "display broker disconnected");
+            }
+
+            PublishState(running);
             return StartResult(
                 succeeded: true,
                 alreadyRunning:
@@ -635,6 +651,44 @@ internal sealed class PanelDisplayDriverDesktopService : IDesktopService
                 DesktopErrorCodes.DriverIoError,
             _ => DesktopErrorCodes.DriverIoError,
         };
+
+    /// <summary>The size is a preference: whatever goes wrong here, the desktop opens in the default one.</summary>
+    private async Task<DesktopServiceSnapshot> WithConfirmedModeAsync(
+        DesktopServiceSnapshot running,
+        DesktopRequest request,
+        bool apply,
+        CancellationToken cancellationToken)
+    {
+        if (_modeSelector is null ||
+            request is not { Width: { } width, Height: { } height })
+        {
+            return running;
+        }
+
+        try
+        {
+            var selection = await _modeSelector.SelectAsync(
+                width, height, apply, cancellationToken);
+            if (selection is not { } mode)
+            {
+                return running;
+            }
+
+            return running with
+            {
+                Width = mode.Width,
+                Height = mode.Height,
+                SizeFallback = mode.Width != width || mode.Height != height,
+            };
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            _log.WriteLine(
+                $"[Desktop] Size selection failed, keeping the default: " +
+                $"{exception.GetType().Name}: {exception.Message}");
+            return running;
+        }
+    }
 
     private static DesktopServiceSnapshot RunningSnapshot(
         PanelDisplayDriverStatus status) => new(

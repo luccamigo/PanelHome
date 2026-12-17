@@ -60,14 +60,15 @@ internal class H264DecoderPacketGate {
 }
 
 internal object VideoHelloNegotiator {
-    fun create(capability: H264DecoderCapability?): VideoHello =
-        if (capability == null) {
-            VideoClientCapabilities.ZlibFallback.toHello()
-        } else {
-            VideoClientCapabilities
-                .h264ForClientMaximum(capability.clientMaxFps)
-                .toHello()
-        }
+    /** [screen] in landscape. A smaller screen never asks for more pixels than it shows. */
+    fun create(capability: H264DecoderCapability?, screen: VideoSize? = null): VideoHello {
+        if (capability == null) return VideoClientCapabilities.ZlibFallback.toHello()
+        val standard = VideoClientCapabilities.h264ForClientMaximum(capability.clientMaxFps)
+        val larger = capability.largerSizes.firstOrNull { size ->
+            screen != null && size.width <= screen.width && size.height <= screen.height
+        } ?: return standard.toHello()
+        return standard.copy(maxWidth = larger.width, maxHeight = larger.height).toHello()
+    }
 
     fun shouldEnableLowLatency(sdkInt: Int, capability: H264DecoderCapability): Boolean =
         sdkInt >= 30 && capability.supportsLowLatency

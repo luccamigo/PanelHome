@@ -19,8 +19,9 @@ internal sealed record VideoPipelineOptions(
 {
     internal static VideoPipelineOptions Default { get; } = new(
         VideoCodecPreference.Auto,
-        H264MaximumWidth: 1280,
-        H264MaximumHeight: 800,
+        // The client's own limit still applies: 1280x800 unless its screen and decoder allow more.
+        H264MaximumWidth: 1920,
+        H264MaximumHeight: 1200,
         PreferredSessionFps: VideoFrameRatePolicy.DefaultPreferredSessionFps,
         H264Bitrate: 10_000_000,
         ZlibMaximumWidth: VideoFrameProcessor.PreviewMaximumWidth,

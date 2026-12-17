@@ -12,6 +12,8 @@ data class H264DecoderCapability(
     val isVendor: Boolean = false,
     val maxSupportedInstances: Int? = null,
     val clientMaxFps: Int = VideoClientCapabilities.preferredSessionFps,
+    /** Which of [VideoClientCapabilities.largerSizes] it decodes without losing frame rate. */
+    val largerSizes: List<VideoSize> = emptyList(),
 )
 
 fun interface H264DecoderCapabilityProvider {
@@ -60,6 +62,15 @@ object AndroidH264DecoderCapabilityProvider : H264DecoderCapabilityProvider {
                     isVendor = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && info.isVendor,
                     maxSupportedInstances = codecCapabilities.maxSupportedInstances,
                     clientMaxFps = clientMaxFps,
+                    largerSizes = VideoClientCapabilities.largerSizes.filter { size ->
+                        runCatching {
+                            codecCapabilities.videoCapabilities!!.areSizeAndRateSupported(
+                                size.width,
+                                size.height,
+                                clientMaxFps.toDouble(),
+                            )
+                        }.getOrDefault(false)
+                    },
                 )
             }
             .sortedByDescending(H264DecoderCapability::isHardwareAccelerated)

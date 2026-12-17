@@ -8,6 +8,8 @@ data class VideoCapabilities(
     val supportedCodecMask: Int,
 )
 
+data class VideoSize(val width: Int, val height: Int)
+
 object VideoClientCapabilities {
     const val preferredSessionFps = 60
 
@@ -22,6 +24,9 @@ object VideoClientCapabilities {
             VideoProtocol.CODEC_MASK_H264 or
                 VideoProtocol.CODEC_MASK_ZLIB_BGRA8888,
     )
+
+    /** Offered instead of [H264] when both the screen and the decoder take them, largest first. */
+    val largerSizes = listOf(VideoSize(1_920, 1_200), VideoSize(1_920, 1_080))
 
     val ZlibFallback = VideoCapabilities(
         maxWidth = VideoProtocol.ZLIB_MAX_WIDTH,

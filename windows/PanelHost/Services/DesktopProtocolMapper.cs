@@ -6,8 +6,13 @@ internal static class DesktopProtocolMapper
 {
     public static DesktopStateMessage CreateStateMessage(
         DesktopServiceSnapshot snapshot,
-        long? touchGeneration = null) =>
-        new()
+        long? touchGeneration = null,
+        bool includeMode = false)
+    {
+        // Only a size confirmed on the live monitor is announced; the driver's own report is not.
+        var announceMode = includeMode &&
+            snapshot is { State: DesktopServiceState.Running, SizeFallback: not null, Width: > 0, Height: > 0 };
+        return new()
         {
             State = snapshot.State switch
             {
@@ -27,7 +32,11 @@ internal static class DesktopProtocolMapper
             Generation = snapshot.State == DesktopServiceState.Running
                 ? touchGeneration
                 : null,
+            Width = announceMode ? snapshot.Width : null,
+            Height = announceMode ? snapshot.Height : null,
+            SizeFallback = announceMode ? snapshot.SizeFallback : null,
         };
+    }
 
     public static DesktopStateMessage CreateErrorMessage(string errorCode) =>
         new()

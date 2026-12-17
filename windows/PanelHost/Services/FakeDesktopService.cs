@@ -152,7 +152,8 @@ public sealed class FakeDesktopService : IDesktopService
                 DesktopServiceState.Running,
                 Width: request.Width,
                 Height: request.Height,
-                RefreshRate: request.RefreshRate));
+                RefreshRate: request.RefreshRate,
+                SizeFallback: request.Width is null ? null : false));
             return StartResult(succeeded: true, alreadyRunning: false);
         }
         finally

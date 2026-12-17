@@ -27,6 +27,7 @@ class TransportVideoConnection(
         videoPort = port,
         authenticationToken = authenticationToken,
     ),
+    private val screen: VideoSize? = null,
 ) : VideoConnection {
     private val sessionActive = AtomicBoolean(false)
     private val resourceLock = Any()
@@ -83,7 +84,7 @@ class TransportVideoConnection(
                 } else {
                     null
                 }
-                val sessionHello = hello ?: VideoHelloNegotiator.create(decoderCapability).also {
+                val sessionHello = hello ?: VideoHelloNegotiator.create(decoderCapability, screen).also {
                     if (decoderCapability != null) {
                         logger.transition(
                             "H.264 decoder: ${decoderCapability.codecName}, " +

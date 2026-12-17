@@ -165,6 +165,8 @@
     <string name="desktop_running">Desktop ativo</string>
     <string name="desktop_awaiting_first_frame">Aguardando primeiro frame…</string>
     <string name="desktop_video_presentation_error">Erro ao apresentar vídeo</string>
+    <string name="desktop_size">Resolução: %1$d × %2$d</string>
+    <string name="desktop_size_fallback">Usando %1$d × %2$d, diferente do tamanho desta tela.</string>
     <string name="desktop_stopping">Encerrando Desktop…</string>
     <string name="desktop_error">Não foi possível controlar o Desktop.</string>
     <string name="desktop_error_unsupported">O PanelHost conectado não oferece o modo Desktop.</string>

@@ -18,6 +18,7 @@ import com.panelos.panelhome.data.video.VideoClientCloseReason
 import com.panelos.panelhome.data.video.VideoFrameDiagnostics
 import com.panelos.panelhome.domain.model.ConnectionStatus
 import com.panelos.panelhome.domain.model.CpuMetrics
+import com.panelos.panelhome.domain.model.DesktopSize
 import com.panelos.panelhome.domain.model.DesktopStatus
 import com.panelos.panelhome.domain.model.DesktopTouchEvent
 import com.panelos.panelhome.domain.video.VideoLogger
@@ -542,6 +543,7 @@ internal class PanelSessionCoordinator(
                     status = event.desktopState.status,
                     errorCode = event.desktopState.errorCode,
                     generation = incomingGeneration,
+                    size = event.desktopState.size,
                 )
                 videoLogger.debug(
                     "[TouchDebug] DESKTOP state=${event.desktopState.status} " +
@@ -624,6 +626,7 @@ internal class PanelSessionCoordinator(
         status: DesktopStatus,
         errorCode: String?,
         generation: Long?,
+        size: DesktopSize?,
     ) {
         if (awaitingInitialDesktopState) {
             awaitingInitialDesktopState = false
@@ -687,6 +690,7 @@ internal class PanelSessionCoordinator(
                 },
                 desktopStatus = status,
                 desktopErrorCode = errorCode.takeIf { status == DesktopStatus.ERROR },
+                desktopSize = size.takeIf { status == DesktopStatus.RUNNING },
                 desktopTouchGeneration = generation.takeIf {
                     status == DesktopStatus.RUNNING &&
                         state.desktopTouchAvailable

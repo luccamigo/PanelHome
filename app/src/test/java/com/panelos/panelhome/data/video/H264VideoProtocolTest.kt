@@ -157,6 +157,24 @@ class H264VideoProtocolTest {
     }
 
     @Test
+    fun `larger video needs both the screen and the decoder`() {
+        val full = VideoSize(1920, 1200)
+        val hd = VideoSize(1920, 1080)
+        fun offered(decodes: List<VideoSize>, screen: VideoSize?) =
+            VideoHelloNegotiator.create(H264DecoderCapability("decoder", true, true, largerSizes = decodes), screen)
+                .let { VideoSize(it.maxWidth, it.maxHeight) }
+        val standard = VideoSize(1280, 800)
+
+        assertEquals(full, offered(listOf(full, hd), full))
+        assertEquals(full, offered(listOf(full, hd), VideoSize(2560, 1600)))
+        assertEquals(hd, offered(listOf(full, hd), hd))
+        assertEquals(hd, offered(listOf(hd), full))
+        assertEquals(standard, offered(emptyList(), full))
+        assertEquals(standard, offered(listOf(full, hd), standard))
+        assertEquals(standard, offered(listOf(full, hd), null))
+    }
+
+    @Test
     fun `codec available advertises H264 first pixels fallback and full profile`() {
         val capability = H264DecoderCapability("decoder", true, true)
         val hello = VideoHelloNegotiator.create(capability)

@@ -1,5 +1,6 @@
 package com.panelos.panelhome.domain.protocol
 
+import com.panelos.panelhome.domain.model.DesktopSize
 import kotlin.io.encoding.Base64
 import org.json.JSONException
 import org.json.JSONArray
@@ -15,6 +16,8 @@ object PanelProtocolJson {
                 .put("deviceName", message.deviceName)
                 .put("features", JSONArray(message.features))
                 .apply {
+                    message.displayWidth?.let { put("displayWidth", it) }
+                    message.displayHeight?.let { put("displayHeight", it) }
                     message.buildIdentity?.let { put("buildIdentity", it) }
                     message.buildNumber?.let { put("buildNumber", it) }
                 }
@@ -72,6 +75,11 @@ object PanelProtocolJson {
                 .apply {
                     message.errorCode?.let { put("errorCode", it) }
                     message.generation?.let { put("generation", it) }
+                    message.size?.let {
+                        put("width", it.width)
+                        put("height", it.height)
+                        put("sizeFallback", it.isFallback)
+                    }
                 }
 
             is CommandMessage -> json
@@ -191,6 +199,8 @@ object PanelProtocolJson {
                         PanelProtocolLimits.MAX_NAME_LENGTH,
                     ),
                     features = json.optJSONArray("features").toStringList(),
+                    displayWidth = json.optNullableInt("displayWidth"),
+                    displayHeight = json.optNullableInt("displayHeight"),
                     buildIdentity = json.optNullableString("buildIdentity"),
                     buildNumber = json.optNullableLong("buildNumber"),
                 )
@@ -264,6 +274,7 @@ object PanelProtocolJson {
                     status = desktopStatusFromWireValue(json.getString("state")),
                     errorCode = json.optNullableString("errorCode"),
                     generation = json.optNullableLong("generation"),
+                    size = decodeDesktopSize(json),
                 )
 
                 PanelMessageType.COMMAND -> json.getString("command").let { commandName ->
@@ -735,6 +746,14 @@ object PanelProtocolJson {
         }
         if (!value.isFinite()) throw JSONException("$name must be finite")
         return value
+    }
+
+    /** It only feeds a notice, so a bad size is dropped instead of breaking the connection. */
+    private fun decodeDesktopSize(json: JSONObject): DesktopSize? {
+        val width = json.optInt("width", 0)
+        val height = json.optInt("height", 0)
+        if (width !in 1..16_384 || height !in 1..16_384) return null
+        return DesktopSize(width, height, json.optBoolean("sizeFallback", false))
     }
 
     private fun JSONObject.optNullableInt(name: String): Int? =

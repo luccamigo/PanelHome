@@ -63,6 +63,9 @@ public static class ProtocolFeatures
 
     /// <summary>Additive: the client accepts up to <c>ProcessListOptions.FullListLimit</c> processes; without it the host keeps the old top 15.</summary>
     public const string ProcessesFull = "processes_full_v1";
+
+    /// <summary>Additive: the client sends its screen size in hello and receives the desktop size really in use.</summary>
+    public const string DesktopMode = "desktop_mode_v1";
 }
 
 public enum MediaCommand

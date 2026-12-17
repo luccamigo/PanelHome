@@ -348,6 +348,7 @@ internal fun PanelApp(
                 PanelMode.DESKTOP -> DesktopScreen(
                     status = uiState.desktopStatus,
                     errorCode = uiState.desktopErrorCode,
+                    size = uiState.desktopSize,
                     videoState = uiState.desktopVideo,
                     videoFrameStore = viewModel.videoFrameStore,
                     h264Decoder = viewModel.h264Decoder,

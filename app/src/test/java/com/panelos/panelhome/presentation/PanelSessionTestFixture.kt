@@ -15,6 +15,7 @@ import com.panelos.panelhome.data.video.VideoClientCloseReason
 import com.panelos.panelhome.data.video.VideoProtocol
 import com.panelos.panelhome.data.video.VideoSessionInfo
 import com.panelos.panelhome.domain.model.ConnectionStatus
+import com.panelos.panelhome.domain.model.DesktopSize
 import com.panelos.panelhome.domain.model.DesktopStatus
 import com.panelos.panelhome.domain.model.DesktopVideoCodec
 import com.panelos.panelhome.domain.model.DesktopVideoStatus
@@ -132,11 +133,13 @@ internal abstract class PanelSessionTestFixture {
         status: DesktopStatus,
         errorCode: String? = null,
         generation: Long? = null,
+        size: DesktopSize? = null,
     ) = PanelConnectionEvent.DesktopStateReceived(
         DesktopStateMessage(
             status = status,
             errorCode = errorCode,
             generation = generation,
+            size = size,
         ),
     )
 

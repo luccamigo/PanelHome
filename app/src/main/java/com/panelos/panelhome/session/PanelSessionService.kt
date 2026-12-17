@@ -36,6 +36,7 @@ import com.panelos.panelhome.data.transport.TransportSelection
 import com.panelos.panelhome.data.transport.UsbFailureKind
 import com.panelos.panelhome.data.transport.UsbTransportListener
 import com.panelos.panelhome.data.video.TransportVideoConnection
+import com.panelos.panelhome.data.video.VideoSize
 import com.panelos.panelhome.domain.model.ConnectionPhase
 import com.panelos.panelhome.domain.model.ConnectionStatus
 import com.panelos.panelhome.presentation.PanelSession
@@ -295,6 +296,19 @@ class PanelSessionService : Service() {
         }
     }
 
+    /** The whole panel, system bars included: the app runs full screen and only in landscape. */
+    @Suppress("DEPRECATION") // WindowMetrics needs API 30 and a visual context; a service has none.
+    private fun landscapeScreenSize(): VideoSize {
+        val metrics = android.util.DisplayMetrics()
+        getSystemService(android.hardware.display.DisplayManager::class.java)
+            .getDisplay(android.view.Display.DEFAULT_DISPLAY)
+            .getRealMetrics(metrics)
+        return VideoSize(
+            maxOf(metrics.widthPixels, metrics.heightPixels),
+            minOf(metrics.widthPixels, metrics.heightPixels),
+        )
+    }
+
     private fun createSession(config: SessionTransportConfig): PanelSessionInstance {
         val transport = when (config.kind) {
             SessionTransportKind.NATIVE_USB -> NativeUsbTransport(
@@ -315,9 +329,14 @@ class PanelSessionService : Service() {
         }
         activeTransport = transport
         val monitoringPreferences = com.panelos.panelhome.presentation.MonitoringPreferencesStore(this)
+        val screen = landscapeScreenSize()
         val coordinator = PanelSessionCoordinator(
-            connection = TransportPanelConnection(transport = transport),
-            videoConnection = TransportVideoConnection(transport = transport),
+            connection = TransportPanelConnection(
+                transport = transport,
+                displayWidth = screen.width,
+                displayHeight = screen.height,
+            ),
+            videoConnection = TransportVideoConnection(transport = transport, screen = screen),
             streamDeckIcons = FileStreamDeckIconStore(
                 File(filesDir, STREAM_DECK_ICON_DIRECTORY),
             ),

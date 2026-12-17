@@ -185,7 +185,9 @@ internal static class PanelHostApplication
                 new PanelDisplayDriverDesktopService(
                     provider.GetRequiredService<PanelDisplayBrokerClient>(),
                     new LoggerTextWriter(provider.GetRequiredService<ILogger<PanelDisplayDriverDesktopService>>()),
-                    options.VideoTargetFps));
+                    options.VideoTargetFps,
+                    new WindowsPanelDisplayModeSelector(
+                        new LoggerTextWriter(provider.GetRequiredService<ILogger<WindowsPanelDisplayModeSelector>>()))));
             services.AddSingleton(provider => new PanelDisplayBrokerAccessor(
                 provider.GetRequiredService<PanelDisplayBrokerClient>()));
         }

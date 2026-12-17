@@ -2,6 +2,7 @@ package com.panelos.panelhome.presentation
 
 import com.panelos.panelhome.domain.model.ConnectionPhase
 import com.panelos.panelhome.domain.model.ConnectionStatus
+import com.panelos.panelhome.domain.model.DesktopSize
 import com.panelos.panelhome.domain.model.DesktopStatus
 import com.panelos.panelhome.domain.model.DesktopVideoState
 import com.panelos.panelhome.domain.model.DeviceProfile
@@ -28,6 +29,7 @@ data class PanelUiState(
     val hostName: String? = null,
     val desktopStatus: DesktopStatus = DesktopStatus.STOPPED,
     val desktopErrorCode: String? = null,
+    val desktopSize: DesktopSize? = null,
     val desktopTouchAvailable: Boolean = false,
     val desktopTouchGeneration: Long? = null,
     val desktopVideo: DesktopVideoState = DesktopVideoState(),

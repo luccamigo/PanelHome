@@ -19,7 +19,8 @@ public sealed record DesktopServiceSnapshot(
     string? ErrorCode = null,
     int? Width = null,
     int? Height = null,
-    int? RefreshRate = null);
+    int? RefreshRate = null,
+    bool? SizeFallback = null);
 
 public sealed record DesktopStartResult(
     bool Succeeded,
