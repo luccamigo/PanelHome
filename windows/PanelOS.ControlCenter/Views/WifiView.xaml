@@ -5,8 +5,8 @@
              xmlns:vm="clr-namespace:PanelOS.ControlCenter.ViewModels"
              xmlns:res="clr-namespace:PanelOS.ControlCenter.Resources">
     <!--
-        Wi-Fi is off by default and this page says so (a neutral mark: off is the normal state, not a failure). When a bench
-        window is open it shows, top to bottom: the window, ONE of (the invitation: QR beside its instructions, or the typed
+        Wi-Fi is off by default and this page says so (a neutral mark: off is the normal state, not a failure). The switch
+        belongs to the everyday service; the bench window has none. When the Wi-Fi is up it shows, top to bottom: the window, ONE of (the invitation: QR beside its instructions, or the typed
         code) or (the request waiting for a decision, which takes the invitation's place and counts down 60 s), and the
         paired devices. The QR and the code are one-use secrets: they appear only while the invitation is open and are
         plain text and drawings, never selectable, never copied, logged or written.
@@ -17,7 +17,7 @@
 
                 <!-- ================= Off ================= -->
                 <Border Style="{StaticResource PanelCard}"
-                        Visibility="{Binding IsOff, Converter={StaticResource BooleanToVisibility}}">
+                        Visibility="{Binding ShowOffCard, Converter={StaticResource BooleanToVisibility}}">
                     <StackPanel>
                         <StackPanel Orientation="Horizontal">
                             <Path Data="{Binding Source={x:Static vm:PanelStatusLevel.Neutral}, Converter={StaticResource StatusLevelToGeometry}}"
@@ -33,6 +33,38 @@
                                    Margin="0,6,0,0" />
                     </StackPanel>
                 </Border>
+
+                <!-- ================= The everyday switch, and what is missing when it is on ================= -->
+                <Border Style="{StaticResource PanelCard}"
+                        Margin="0,0,0,14"
+                        Visibility="{Binding CanSwitch, Converter={StaticResource BooleanToVisibility}}">
+                    <StackPanel>
+                        <CheckBox Style="{StaticResource PanelSwitch}"
+                                  Content="{res:Loc WifiSwitch}"
+                                  controls:PanelUi.Description="{res:Loc WifiSwitchHint}"
+                                  IsChecked="{Binding IsEnabled, Mode=OneWay}"
+                                  Command="{Binding ToggleCommand}"
+                                  Margin="0" />
+                        <TextBlock Text="{Binding BlockedText}"
+                                   Style="{StaticResource PanelBodyText}"
+                                   TextWrapping="Wrap"
+                                   Margin="0,12,0,0"
+                                   AutomationProperties.LiveSetting="Polite"
+                                   Visibility="{Binding IsBlocked, Converter={StaticResource BooleanToVisibility}}" />
+                        <Button Content="{res:Loc WifiAllowFirewall}"
+                                Command="{Binding AllowFirewallCommand}"
+                                Style="{StaticResource PanelPrimaryButton}"
+                                HorizontalAlignment="Left"
+                                Margin="0,12,0,0"
+                                Visibility="{Binding NeedsFirewall, Converter={StaticResource BooleanToVisibility}}" />
+                    </StackPanel>
+                </Border>
+
+                <TextBlock Text="{Binding ErrorText}"
+                           Foreground="{StaticResource PanelStatusBadBrush}"
+                           TextWrapping="Wrap"
+                           Margin="2,0,0,10"
+                           Visibility="{Binding HasError, Converter={StaticResource BooleanToVisibility}}" />
 
                 <StackPanel Visibility="{Binding IsAvailable, Converter={StaticResource BooleanToVisibility}}">
 
@@ -68,11 +100,6 @@
                         </StackPanel>
                     </Border>
 
-                    <TextBlock Text="{Binding ErrorText}"
-                               Foreground="{StaticResource PanelStatusBadBrush}"
-                               TextWrapping="Wrap"
-                               Margin="2,10,0,0"
-                               Visibility="{Binding HasError, Converter={StaticResource BooleanToVisibility}}" />
                     <TextBlock Text="{Binding OutcomeText}"
                                Style="{StaticResource PanelBodyText}"
                                TextWrapping="Wrap"
@@ -266,7 +293,7 @@
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
-                            <TextBlock Text="{res:Loc WifiDevicesNotice}"
+                            <TextBlock Text="{Binding DevicesNotice}"
                                        Style="{StaticResource PanelMutedText}"
                                        TextWrapping="Wrap"
                                        Margin="0,12,0,0" />

@@ -1085,6 +1085,41 @@ public sealed class PanelClientSessionTests
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
+    [TestMethod]
+    public async Task WifiSessionOffersAndRunsNothingThatBelongsToTheCable()
+    {
+        var desktop = new FakeDesktopService(TimeSpan.Zero);
+        await desktop.StartAsync(new DesktopRequest(), CancellationToken.None);
+        var touch = new FakeSessionTouchInjectionService();
+        await using (var harness = await SessionHarness.StartAsync(
+            new FakeMediaService(),
+            [ProtocolFeatures.Desktop, ProtocolFeatures.DesktopMode, ProtocolFeatures.Touch, ProtocolFeatures.Processes,
+                ProtocolFeatures.Volume, "claude_permissions"],
+            desktopService: desktop,
+            touchService: touch,
+            permissions: new ClaudePermissionBroker(),
+            overWifi: true))
+        {
+            CollectionAssert.AreEqual(
+                new[] { ProtocolFeatures.ComputerStats, ProtocolFeatures.Processes, ProtocolFeatures.Volume },
+                harness.HelloAcknowledgement.Features);
+            foreach (var command in new[]
+            {
+                new CommandMessage { Command = CommandNames.DesktopStart },
+                new CommandMessage { Command = CommandNames.DesktopStop },
+                new CommandMessage { Command = "processes.terminate", RequestId = "r1", Pid = 4, StartTimeUtcTicks = 1 },
+            })
+            {
+                await harness.SendAsync(command);
+                Assert.AreEqual(ErrorCodes.UnknownCommand,
+                    (await harness.ReadUntilAsync<ErrorMessage>(MessageTypes.Error)).Code, command.Command);
+            }
+        }
+
+        Assert.AreEqual(DesktopServiceState.Running, desktop.State, "A Wi-Fi goodbye must not stop the cable's display.");
+        await desktop.DisposeAsync();
+    }
+
     private sealed class SessionHarness : IAsyncDisposable
     {
         private static readonly TimeSpan TestTimeout = TimeSpan.FromSeconds(5);
@@ -1131,7 +1166,8 @@ public sealed class PanelClientSessionTests
             Func<IComputerStatsSource>? computerStatsSource = null,
             LocalNoticeBroker? notices = null, ClaudePermissionBroker? permissions = null, ProcessTerminationService? termination = null,
             LoopMediaService? loopMedia = null,
-            (int Width, int Height)? display = null)
+            (int Width, int Height)? display = null,
+            bool overWifi = false)
         {
             using var listener = new TcpListener(IPAddress.Loopback, 0);
             listener.Start();
@@ -1153,7 +1189,7 @@ public sealed class PanelClientSessionTests
                 desktopService ?? ownedDesktopService!,
                 touchInjectionService: touchService,
                 computerStatsSource: computerStatsSource, notices: notices, permissions: permissions, termination: termination,
-                loopMediaService: loopMedia);
+                loopMediaService: loopMedia, overWifi: overWifi);
             var sessionTask = panelSession.HandleAsync(
                 new StreamPanelConnection(
                     PanelChannelId.Control,

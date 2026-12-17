@@ -99,12 +99,14 @@ public sealed class OverviewViewModel : ObservableObject
         get
         {
             var paths = new List<string>();
-            if (_device.IsTabletConnected)
+            var wireless = _wifi?.Devices.Count(item => item.Connected) ?? 0;
+            // The everyday Wi-Fi session is the tablet itself: it is said once, by the count.
+            if (_device.IsTabletConnected &&
+                (wireless == 0 || _device.TabletTransportText != Strings.Get("TabletTransportWifi")))
             {
                 paths.Add(_device.TabletTransportText);
             }
 
-            var wireless = _wifi?.Devices.Count(item => item.Connected) ?? 0;
             if (wireless > 0)
             {
                 paths.Add(wireless == 1

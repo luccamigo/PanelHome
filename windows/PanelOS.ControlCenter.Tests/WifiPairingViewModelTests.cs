@@ -53,6 +53,101 @@ public sealed class WifiPairingViewModelTests
         Assert.AreEqual(0, viewModel.Devices.Count);
     }
 
+    private static WifiAdminResponse Daily(bool enabled, string? blocked = null, bool running = false) =>
+        new(true, null, new WifiAdminStatus(running, 0, running ? "192.168.15.4" : "", 40002, 40001, null, [], null, enabled, blocked));
+
+    [TestMethod]
+    public async Task The_everyday_switch_starts_off_and_turns_the_wifi_on_and_off()
+    {
+        var (viewModel, client, _, _) = Create();
+        var enabled = false;
+        client.Handler = request =>
+        {
+            if (request.Type is WifiAdminProtocol.Enable or WifiAdminProtocol.Disable) enabled = request.Type == WifiAdminProtocol.Enable;
+            return Daily(enabled, running: enabled);
+        };
+        await viewModel.RefreshAsync(CancellationToken.None);
+        Assert.IsTrue(viewModel.CanSwitch); Assert.IsFalse(viewModel.IsEnabled); Assert.IsFalse(viewModel.ShowOffCard);
+        Assert.IsFalse(viewModel.OpenQrCommand.CanExecute(null));
+
+        await viewModel.ToggleCommand.ExecuteAsync(CancellationToken.None);
+        Assert.IsTrue(viewModel.IsEnabled); Assert.IsTrue(viewModel.IsAvailable);
+        Assert.IsFalse(viewModel.WindowText.Contains("0:00"), "The everyday Wi-Fi has no closing time.");
+        Assert.IsTrue(viewModel.OpenQrCommand.CanExecute(null));
+
+        await viewModel.ToggleCommand.ExecuteAsync(CancellationToken.None);
+        Assert.AreEqual(WifiAdminProtocol.Disable, client.Requests.Last().Type);
+        Assert.IsFalse(viewModel.IsEnabled); Assert.IsFalse(viewModel.IsAvailable);
+    }
+
+    [TestMethod]
+    public async Task The_bench_window_and_an_old_host_have_no_switch()
+    {
+        var (viewModel, client, _, _) = Create();
+        await viewModel.RefreshAsync(CancellationToken.None);
+        Assert.IsFalse(viewModel.CanSwitch); Assert.IsTrue(viewModel.ShowOffCard); Assert.IsFalse(viewModel.ToggleCommand.CanExecute(null));
+        client.Handler = _ => Running();
+        await viewModel.RefreshAsync(CancellationToken.None);
+        Assert.IsFalse(viewModel.CanSwitch); Assert.IsFalse(viewModel.ToggleCommand.CanExecute(null));
+    }
+
+    [TestMethod]
+    public async Task The_windows_approval_is_offered_only_while_it_is_missing_and_makes_the_host_look_again()
+    {
+        var client = new FakeWifiAdminClient();
+        var approve = false; var asked = 0;
+        var viewModel = new WifiPairingViewModel(client, new FakeQr(), new FakeConfirmation(true), (_, _) => Task.CompletedTask,
+            _ => { asked++; return Task.FromResult(approve); });
+        client.Handler = request => approve && request.Type == WifiAdminProtocol.Enable
+            ? Daily(true, WifiAdminProtocol.BlockedStarting)
+            : Daily(true, WifiAdminProtocol.BlockedFirewall);
+        await viewModel.RefreshAsync(CancellationToken.None);
+        Assert.IsTrue(viewModel.NeedsFirewall); Assert.AreEqual(0, asked, "Only a click shows the Windows approval.");
+
+        await viewModel.AllowFirewallCommand.ExecuteAsync(CancellationToken.None);
+        Assert.IsTrue(viewModel.HasError); Assert.IsTrue(viewModel.NeedsFirewall);
+        await viewModel.RefreshAsync(CancellationToken.None);
+        Assert.IsTrue(viewModel.HasError, "The reason stays on screen until something changes.");
+
+        approve = true;
+        await viewModel.AllowFirewallCommand.ExecuteAsync(CancellationToken.None);
+        Assert.AreEqual(2, asked); Assert.AreEqual(WifiAdminProtocol.Enable, client.Requests.Last().Type);
+        Assert.IsFalse(viewModel.NeedsFirewall); Assert.IsFalse(viewModel.HasError);
+        Assert.IsFalse(viewModel.AllowFirewallCommand.CanExecute(null));
+    }
+
+    [TestMethod]
+    [DataRow(WifiAdminProtocol.BlockedStarting)]
+    [DataRow(WifiAdminProtocol.BlockedFirewall)]
+    [DataRow(WifiAdminProtocol.BlockedNoNetwork)]
+    [DataRow(WifiAdminProtocol.BlockedNetworkNotPrivate)]
+    [DataRow(WifiAdminProtocol.BlockedUnsupported)]
+    [DataRow(WifiAdminProtocol.BlockedPortBusy)]
+    [DataRow(WifiAdminProtocol.BlockedFailed)]
+    public async Task Every_waiting_reason_has_a_sentence_and_never_a_raw_code(string reason)
+    {
+        var (viewModel, client, _, _) = Create();
+        client.Handler = _ => Daily(true, reason);
+        await viewModel.RefreshAsync(CancellationToken.None);
+        Assert.IsTrue(viewModel.IsBlocked);
+        Assert.IsTrue(viewModel.BlockedText!.Length > 12); Assert.IsFalse(viewModel.BlockedText.Contains('_'));
+        Assert.IsFalse(viewModel.BlockedText.Contains("WifiBlocked"));
+    }
+
+    [TestMethod]
+    public void Only_the_exact_firewall_rule_counts()
+    {
+        var rule = new WifiFirewallRule(true, 1, 1, 6, "40001-40002", "LocalSubnet", 2, null, false);
+        Assert.IsTrue(WifiFirewall.Matches(rule));
+        Assert.IsFalse(WifiFirewall.Matches(null));
+        foreach (var other in new[]
+        {
+            rule with { Enabled = false }, rule with { Direction = 2 }, rule with { Action = 0 }, rule with { Protocol = 17 },
+            rule with { LocalPorts = "*" }, rule with { RemoteAddresses = "*" }, rule with { Profiles = 6 },
+            rule with { Program = @"C:\x.exe" }, rule with { EdgeTraversal = true },
+        }) Assert.IsFalse(WifiFirewall.Matches(other), other.ToString());
+    }
+
     [TestMethod]
     public async Task A_running_window_shows_its_time_and_endpoint_and_allows_a_new_invitation()
     {

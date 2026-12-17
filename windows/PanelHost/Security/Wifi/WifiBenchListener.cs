@@ -8,6 +8,9 @@ using PanelHost.Transport;
 
 namespace PanelHost.Security.Wifi;
 
+// What an authenticated connection may do. The bench and the everyday service differ only here.
+internal delegate Task WifiSessionDispatcher(MultiplexedTransportSession session, AuthorizedWifiPeer peer, Action disconnect, CancellationToken token);
+
 // Construction and option parsing never allocate a socket. RunAsync is an explicit bench-only action.
 internal static class WifiBenchListener
 {
@@ -47,7 +50,7 @@ internal static class WifiBenchListener
                 // only while an invitation is open.
                 admin = new WifiAdminBackend(registry, root, server, admission, counters, address, options.SessionPort, options.PairPort,
                     options.WindowSeconds, () => new TcpListener(address, options.PairPort) { ExclusiveAddressUse = true }, selected.Allows, window.Token);
-                adminTask = new WifiAdminPipeServer(admin).RunAsync(window.Token);
+                adminTask = new WifiAdminPipeServer(admin.Handle).RunAsync(window.Token);
                 log.WriteLine("[WiFi bench] Pairing administration enabled for this window (Control Center); no invitation is open yet.");
             }
             await ServeLoopAsync(listener, selected.Allows, admission, server, root, registry, counters,
@@ -70,7 +73,7 @@ internal static class WifiBenchListener
     // listener; RunAsync always passes the validated RFC1918 same-subnet filter and never loopback.
     internal static async Task ServeLoopAsync(TcpListener listener, Func<IPAddress, bool> allowsSource,
         WifiHandshakeAdmission admission, X509Certificate2 server, X509Certificate2 root, WifiPeerRegistry registry,
-        WifiBenchCounters counters, Action<string> activated, CancellationToken token)
+        WifiBenchCounters counters, Action<string> activated, CancellationToken token, WifiSessionDispatcher? dispatcher = null)
     {
         var workers = new List<Task>(4);
         using var stop = token.Register(listener.Stop);
@@ -85,7 +88,7 @@ internal static class WifiBenchListener
                 if (lease is null) { client.Dispose(); counters.Increment(WifiBenchEvent.AdmissionRefused); continue; }
                 workers.RemoveAll(worker => worker.IsCompleted);
                 // Four workers total, including authenticated sessions: stronger than the handshake limit.
-                workers.Add(ServeAsync(client, lease, server, root, registry, counters, activated, token));
+                workers.Add(ServeAsync(client, lease, server, root, registry, counters, activated, token, dispatcher));
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
@@ -113,20 +116,21 @@ internal static class WifiBenchListener
     }
 
     private static async Task ServeAsync(TcpClient client, IDisposable admission, X509Certificate2 server,
-        X509Certificate2 root, WifiPeerRegistry registry, WifiBenchCounters counters, Action<string> activated, CancellationToken token)
+        X509Certificate2 root, WifiPeerRegistry registry, WifiBenchCounters counters, Action<string> activated, CancellationToken token,
+        WifiSessionDispatcher? dispatcher)
     {
         using (client)
         using (admission)
         using (token.Register(client.Dispose))
         {
-            try { await AuthenticateAndServeAsync(client.GetStream(), server, root, registry, token, activated, counters).ConfigureAwait(false); }
+            try { await AuthenticateAndServeAsync(client.GetStream(), server, root, registry, token, activated, counters, dispatcher).ConfigureAwait(false); }
             catch { /* No exception/payload logging from an untrusted connection. */ }
         }
     }
 
     internal static async Task AuthenticateAndServeAsync(Stream physical, X509Certificate2 server,
         X509Certificate2 root, WifiPeerRegistry registry, CancellationToken token, Action<string>? activated = null,
-        WifiBenchCounters? counters = null)
+        WifiBenchCounters? counters = null, WifiSessionDispatcher? dispatcher = null)
     {
         var classified = false;
         AuthorizedWifiConnection authenticated;
@@ -153,7 +157,12 @@ internal static class WifiBenchListener
             try { await session.StartAsync(handshake.Token).ConfigureAwait(false); }
             catch when (!token.IsCancellationRequested)
             { counters?.Increment(WifiBenchEvent.ProtocolRefused); throw; }
-            try { await WifiBenchSession.RunAsync(session, authenticated.Peer, authenticated.Dispose, lifetime.Token, counters: counters).ConfigureAwait(false); }
+            try
+            {
+                await (dispatcher is null
+                    ? WifiBenchSession.RunAsync(session, authenticated.Peer, authenticated.Dispose, lifetime.Token, counters: counters)
+                    : dispatcher(session, authenticated.Peer, authenticated.Dispose, lifetime.Token)).ConfigureAwait(false);
+            }
             finally { counters?.Increment(WifiBenchEvent.Completed); }
         }
     }

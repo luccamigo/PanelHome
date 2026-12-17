@@ -71,7 +71,7 @@ internal static class WifiBenchSession
         }
     }
 
-    private static async Task RejectVideoAsync(MultiplexedTransportSession session, CancellationToken token)
+    internal static async Task RejectVideoAsync(MultiplexedTransportSession session, CancellationToken token)
     {
         while (!token.IsCancellationRequested)
         {

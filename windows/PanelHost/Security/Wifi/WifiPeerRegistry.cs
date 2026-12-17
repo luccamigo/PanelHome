@@ -20,6 +20,10 @@ internal sealed class WifiPeerRegistry : IDisposable
     private readonly TimeProvider _clock;
     private readonly Dictionary<string, long> _issued = new();
 
+    // In everyday use the radio drops without a goodbye, so the same device comes back while its old session still
+    // waits for the heartbeat. Its new handshake proves the same key and ends the old session. Another device never can.
+    public bool SameDeviceReplacesSession { get; init; }
+
     public WifiPeerRegistry(WifiIdentityStore store, TimeProvider? clock = null)
     { _store = store; _clock = clock ?? TimeProvider.System; _state = store.Load(); _guard = store.BeginAuthorization(); }
     private static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
@@ -82,6 +86,7 @@ internal sealed class WifiPeerRegistry : IDisposable
         lock (_gate)
         {
             var peer = !_failed ? Find(certificate) : null;
+            if (peer is not null && SameDeviceReplacesSession && _sessions.Remove(peer.KeyId, out var previous)) previous.Cancel();
             if (peer is null || _sessions.Count != 0) throw new InvalidOperationException("Peer unavailable or session already active.");
             if (peer.State == "Issued")
                 Persist(_state with { Peers = _state.Peers.Select(item => item == peer ? item with { State = "Active" } : item).ToArray() });

@@ -79,8 +79,8 @@ internal static class WifiBenchClientRunner
         public async ValueTask DisposeAsync() { await Json.DisposeAsync(); await Session.DisposeAsync(); }
     }
 
-    // Handshake, PLMX, hello/ack and the synthetic telemetry line. Throws if any step is not as specified.
-    internal static async Task<Established> EstablishAsync(WifiBenchOffer offer, IPEndPoint endpoint, X509Certificate2 device,
+    // Handshake, PLMX and an open Control channel; nothing of the panel protocol has been sent yet.
+    internal static async Task<Established> OpenAsync(WifiBenchOffer offer, IPEndPoint endpoint, X509Certificate2 device,
         CancellationToken token)
     {
         // The socket belongs to the returned connection: disposing the SslStream/session closes it.
@@ -96,17 +96,28 @@ internal static class WifiBenchClientRunner
             {
                 await session.StartAsync(token).ConfigureAwait(false);
                 var control = await session.OpenChannelAsync(PanelChannelId.Control, token).ConfigureAwait(false);
-                var json = new JsonLineConnection(control);
-                await json.WriteAsync(new HelloMessage { DeviceName = "Bench client" }, token).ConfigureAwait(false);
-                var ack = PanelJson.Deserialize<HelloAckMessage>(await json.ReadLineAsync(token).ConfigureAwait(false) ?? throw new EndOfStreamException("No ack."));
-                if (ack.Features is not { Length: 0 }) throw new InvalidDataException("Host advertised features on the bench.");
-                var telemetry = await json.ReadLineAsync(token).ConfigureAwait(false) ?? throw new EndOfStreamException("No telemetry.");
-                if (!telemetry.Contains("Synthetic bench", StringComparison.Ordinal)) throw new InvalidDataException("Telemetry is not marked synthetic.");
-                return new Established { Session = session, Control = control, Json = json, Telemetry = telemetry };
+                return new Established { Session = session, Control = control, Json = new JsonLineConnection(control) };
             }
             catch { await session.DisposeAsync(); throw; }
         }
         catch { tcp.Dispose(); throw; }
+    }
+
+    // Handshake, PLMX, hello/ack and the synthetic telemetry line. Throws if any step is not as specified.
+    internal static async Task<Established> EstablishAsync(WifiBenchOffer offer, IPEndPoint endpoint, X509Certificate2 device,
+        CancellationToken token)
+    {
+        var opened = await OpenAsync(offer, endpoint, device, token).ConfigureAwait(false);
+        try
+        {
+            await opened.Json.WriteAsync(new HelloMessage { DeviceName = "Bench client" }, token).ConfigureAwait(false);
+            var ack = PanelJson.Deserialize<HelloAckMessage>(await opened.Json.ReadLineAsync(token).ConfigureAwait(false) ?? throw new EndOfStreamException("No ack."));
+            if (ack.Features is not { Length: 0 }) throw new InvalidDataException("Host advertised features on the bench.");
+            opened.Telemetry = await opened.Json.ReadLineAsync(token).ConfigureAwait(false) ?? throw new EndOfStreamException("No telemetry.");
+            if (!opened.Telemetry.Contains("Synthetic bench", StringComparison.Ordinal)) throw new InvalidDataException("Telemetry is not marked synthetic.");
+            return opened;
+        }
+        catch { await opened.DisposeAsync(); throw; }
     }
 
     public static async Task<BenchResult> PositiveAsync(WifiBenchOffer offer, IPEndPoint endpoint, X509Certificate2 device, CancellationToken token)

@@ -2,6 +2,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using PanelHost.Management;
 using PanelHost.Protocol;
+using PanelHost.Security.Wifi;
 using PanelHost.Server;
 using PanelHost.Services;
 using PanelHost.Transport;
@@ -25,6 +26,7 @@ internal sealed class PanelHostRuntimeHostedService : BackgroundService
     private readonly PanelDisplayBrokerAccessor _driver;
     private readonly PanelHostStreamDeck _streamDeck;
     private readonly LoopMediaService _loopMedia;
+    private readonly WifiDailyService _wifi;
     private readonly PanelHostRuntimeState _runtimeState;
     private readonly MediaFoundationH264EncoderFactory _h264;
     private readonly PanelHostServer _control;
@@ -53,7 +55,8 @@ internal sealed class PanelHostRuntimeHostedService : BackgroundService
         ServiceSupervisor supervisor,
         IHostApplicationLifetime applicationLifetime,
         ILogger<PanelHostRuntimeHostedService> logger,
-        LoopMediaService loopMedia)
+        LoopMediaService loopMedia,
+        WifiDailyService wifi)
     {
         _options = options;
         _telemetry = telemetry;
@@ -63,6 +66,7 @@ internal sealed class PanelHostRuntimeHostedService : BackgroundService
         _driver = driver;
         _streamDeck = streamDeck;
         _loopMedia = loopMedia;
+        _wifi = wifi;
         _runtimeState = runtimeState;
         _h264 = h264;
         _control = control;
@@ -153,6 +157,8 @@ internal sealed class PanelHostRuntimeHostedService : BackgroundService
                     _transport.Name,
                     token),
                 TimeSpan.FromSeconds(1)),
+            // Off until the operator turns it on; a failure here never touches the cable.
+            new("wifi", ServiceFailurePolicy.Retryable, _wifi.RunAsync, TimeSpan.FromSeconds(10)),
         };
         if (benchmark is not null)
         {

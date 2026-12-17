@@ -52,6 +52,12 @@ internal sealed class PanelClientSession
     private readonly LocalNoticeBroker? _notices;
     private readonly ClaudePermissionBroker? _permissions;
     private readonly ProcessTerminationService? _termination;
+
+    /// <summary>
+    /// A Wi-Fi session never owns the display, touch, the microphone, permissions or
+    /// process termination. It must not stop what a cable session is using either.
+    /// </summary>
+    private readonly bool _overWifi;
     private int _touchReceiveDebugCount;
     private int _touchMoveDebugCount;
 
@@ -83,14 +89,16 @@ internal sealed class PanelClientSession
         AudioMixerService? audioMixer = null,
         AiUsageService? aiUsage = null,
         PcContextService? pcContext = null,
-        HomelabService? homelab = null)
+        HomelabService? homelab = null,
+        bool overWifi = false)
     {
+        _overWifi = overWifi;
         _telemetryService = telemetryService;
         _mediaService = mediaService;
         _volumeService = volumeService;
         _desktopService = desktopService;
-        _videoSessionLifetime = videoSessionLifetime;
-        _touchInjectionService = touchInjectionService ??
+        _videoSessionLifetime = overWifi ? null : videoSessionLifetime;
+        _touchInjectionService = (overWifi ? null : touchInjectionService) ??
             UnavailableTouchInjectionService.Instance;
         _streamDeckService = streamDeckService ??
             UnavailableStreamDeckService.Instance;
@@ -99,8 +107,8 @@ internal sealed class PanelClientSession
         _compatibilityLog = new LoggerTextWriter(_logger);
         _computerStatsSource = computerStatsSource ?? (() => new WindowsComputerStatsSource());
         _notices = notices;
-        _permissions = permissions;
-        _termination = termination;
+        _permissions = overWifi ? null : permissions;
+        _termination = overWifi ? null : termination;
         _loopMediaService = loopMediaService;
         _audioMixer = audioMixer;
         _aiUsage = aiUsage;
@@ -127,7 +135,7 @@ internal sealed class PanelClientSession
 
             var supportsArtwork = hello.SupportsFeature(ProtocolFeatures.MediaArtwork);
             var supportsVolume = hello.SupportsFeature(ProtocolFeatures.Volume);
-            var supportsDesktop = hello.SupportsFeature(ProtocolFeatures.Desktop);
+            var supportsDesktop = !_overWifi && hello.SupportsFeature(ProtocolFeatures.Desktop);
             var supportsTouch = supportsDesktop &&
                 hello.SupportsFeature(ProtocolFeatures.Touch) &&
                 _touchInjectionService.IsAvailable;
@@ -179,7 +187,8 @@ internal sealed class PanelClientSession
             if (supportsHomelab) negotiatedFeatures.Add(ProtocolFeatures.Homelab);
             managementGeneration = _runtimeState?.ControlConnected(
                 hello.ProtocolVersion,
-                negotiatedFeatures) ?? 0;
+                negotiatedFeatures,
+                _overWifi ? PanelOS.Windows.Management.TabletTransports.Wifi : null) ?? 0;
             _logger.LogDebug(
                 "Touch negotiated={Negotiated} clientDesktop={ClientDesktop} clientTouch={ClientTouch} nativeAvailable={NativeAvailable}",
                 supportsTouch,
@@ -543,7 +552,7 @@ internal sealed class PanelClientSession
             }
             _videoSessionLifetime?.NotifyControlDisconnected();
             _touchInjectionService.DeactivateDesktop("control disconnect");
-            if (_desktopService.State != DesktopServiceState.Stopped)
+            if (!_overWifi && _desktopService.State != DesktopServiceState.Stopped)
             {
                 _logger.LogInformation("Desktop client disconnected");
                 await DesktopShutdown.StopAsync(
@@ -610,9 +619,9 @@ internal sealed class PanelClientSession
         {
             ProtocolFeatures.ComputerStats,
             ProtocolFeatures.Processes,
-            ProtocolFeatures.Desktop,
             ProtocolFeatures.Volume,
         };
+        if (!_overWifi) features.Insert(2, ProtocolFeatures.Desktop);
         if (_touchInjectionService.IsAvailable)
         {
             features.Add(ProtocolFeatures.Touch);
@@ -628,7 +637,7 @@ internal sealed class PanelClientSession
 
         if (hello.SupportsFeature(ProtocolFeatures.ForegroundPresents)) features.Add(ProtocolFeatures.ForegroundPresents);
         if (hello.SupportsFeature(ProtocolFeatures.ProcessesFull)) features.Add(ProtocolFeatures.ProcessesFull);
-        if (hello.SupportsFeature(ProtocolFeatures.DesktopMode)) features.Add(ProtocolFeatures.DesktopMode);
+        if (!_overWifi && hello.SupportsFeature(ProtocolFeatures.DesktopMode)) features.Add(ProtocolFeatures.DesktopMode);
 
         if (_loopMediaService is not null && hello.SupportsFeature(ProtocolFeatures.LoopMedia))
             features.Add(ProtocolFeatures.LoopMedia);
@@ -1113,8 +1122,20 @@ internal sealed class PanelClientSession
         // delays only the mixer, never the rest of the session.
         await _audioMixer!.AttachAsync(lease, cancellationToken);
         await foreach (var signal in states.ReadAllAsync(cancellationToken))
-            await connection.WriteAsync(_audioMixer.GetState(), cancellationToken);
+            await connection.WriteAsync(AudioMixerStateForClient(_audioMixer.GetState()), cancellationToken);
     }
+
+    /// <summary>The microphone is cable only, so over Wi-Fi the tablet does not even see it.</summary>
+    private AudioMixerStateMessage AudioMixerStateForClient(AudioMixerStateMessage state) =>
+        _overWifi ? state with { Microphone = null, Inputs = [] } : state;
+
+    private bool AllowsAudioMixerCommand(CommandMessage command) => !_overWifi || command.Command switch
+    {
+        CommandNames.AudioMixerMicMute or CommandNames.AudioMixerTalkMode or CommandNames.AudioMixerTalk => false,
+        CommandNames.AudioMixerSetDefault =>
+            _audioMixer!.GetState().Outputs.Any(output => output.Id == command.TargetId),
+        _ => true,
+    };
 
     private static async Task RunAudioMixerCommandsAsync(
         ChannelReader<Func<Task>> commands,
@@ -1145,6 +1166,7 @@ internal sealed class PanelClientSession
     private string? QueueAudioMixerCommand(AudioMixerCommands session, CommandMessage command)
     {
         var mixer = _audioMixer!;
+        if (!AllowsAudioMixerCommand(command)) return ErrorCodes.UnknownCommand;
         var lease = session.Lease;
         // Closing the microphone never waits behind a stuck or full queue.
         if (command is { Command: CommandNames.AudioMixerMicMute, Enabled: true })

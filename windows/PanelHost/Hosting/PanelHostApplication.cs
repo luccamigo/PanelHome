@@ -254,7 +254,7 @@ internal static class PanelHostApplication
                     options.UsbDevicePath,
                     new LoggerTextWriter(provider.GetRequiredService<ILogger<NativeUsbTransport>>()))
                 : new AdbTcpTransport(AdbTcpAuthentication.ReadTokenFromEnvironment()));
-        services.AddSingleton<PanelClientSession>(provider => new(
+        PanelClientSession CreateSession(IServiceProvider provider, bool overWifi) => new(
             provider.GetRequiredService<ITelemetryService>(),
             provider.GetRequiredService<IMediaService>(),
             provider.GetRequiredService<IVolumeService>(),
@@ -271,7 +271,14 @@ internal static class PanelHostApplication
             audioMixer: provider.GetRequiredService<AudioMixerService>(),
             aiUsage: provider.GetRequiredService<AiUsageService>(),
             pcContext: provider.GetRequiredService<PcContextService>(),
-            homelab: provider.GetRequiredService<HomelabService>()));
+            homelab: provider.GetRequiredService<HomelabService>(),
+            overWifi: overWifi);
+        services.AddSingleton(provider => CreateSession(provider, overWifi: false));
+        // One panel session object per WiFi connection: it carries the state of that connection only.
+        services.AddSingleton(provider => new WifiDailyService(
+            provider.GetRequiredService<PanelHostRuntimeState>(),
+            (connection, token) => CreateSession(provider, overWifi: true).HandleAsync(connection, token),
+            provider.GetRequiredService<ILogger<WifiDailyService>>()));
         services.AddSingleton<PanelHostServer>(provider => new(
             provider.GetRequiredService<PanelClientSession>(),
             provider.GetRequiredService<IPanelTransport>().Listen(PanelChannelId.Control),

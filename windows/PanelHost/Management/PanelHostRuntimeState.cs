@@ -90,7 +90,7 @@ internal sealed class PanelHostRuntimeState : IPanelVideoRuntimeObserver, IDispo
         }
     }
 
-    internal long ControlConnected(int protocolVersion, IReadOnlyList<string> features)
+    internal long ControlConnected(int protocolVersion, IReadOnlyList<string> features, string? transport = null)
     {
         ArgumentNullException.ThrowIfNull(features);
         var generation = Interlocked.Increment(ref _controlGeneration);
@@ -102,7 +102,7 @@ internal sealed class PanelHostRuntimeState : IPanelVideoRuntimeObserver, IDispo
                 ProtocolVersion = protocolVersion,
                 NegotiatedFeatures = [.. features],
                 ControlSessionGeneration = generation,
-                Transport = _transport,
+                Transport = transport ?? _transport,
             },
         });
         return generation;

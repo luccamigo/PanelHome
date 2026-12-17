@@ -8,7 +8,7 @@ namespace PanelHost.Security.Wifi;
 // One request line, one response line, per connection; user-only pipe; at most four handlers at once and a 3 s
 // deadline per connection, so a local process cannot keep the operator's console busy. Nothing from a request is
 // echoed into the response except stable codes.
-internal sealed class WifiAdminPipeServer(WifiAdminBackend backend, string pipeName = WifiAdminProtocol.PipeName)
+internal sealed class WifiAdminPipeServer(Func<WifiAdminRequest, WifiAdminResponse> handle, string pipeName = WifiAdminProtocol.PipeName)
 {
     private readonly SemaphoreSlim _handlers = new(4, 4);
 
@@ -45,7 +45,7 @@ internal sealed class WifiAdminPipeServer(WifiAdminBackend backend, string pipeN
             {
                 var line = await new BoundedUtf8LineReader(pipe, WifiAdminProtocol.MaxRequestBytes).ReadLineAsync(deadline.Token).ConfigureAwait(false);
                 var request = line is null ? null : WifiAdminProtocol.DeserializeRequest(line);
-                response = request is null ? new WifiAdminResponse(false, WifiAdminProtocol.ErrorInvalid, null) : backend.Handle(request);
+                response = request is null ? new WifiAdminResponse(false, WifiAdminProtocol.ErrorInvalid, null) : handle(request);
             }
             catch (Exception error) when (error is System.Text.Json.JsonException or JsonLineProtocolException)
             { response = new WifiAdminResponse(false, WifiAdminProtocol.ErrorInvalid, null); }

@@ -600,7 +600,7 @@
   <data name="NavWifi" xml:space="preserve"><value>Wi-Fi</value></data>
   <data name="NavWifiDescription" xml:space="preserve"><value>Pareie o tablet por Wi-Fi, confira a impressão digital e aprove ou revogue aparelhos.</value></data>
   <data name="WifiOffTitle" xml:space="preserve"><value>O Wi-Fi está desligado</value></data>
-  <data name="WifiOffBody" xml:space="preserve"><value>Nada escuta na rede e o tablet usa o cabo USB, como sempre. O Wi-Fi é um recurso em teste: só liga numa janela de teste, iniciada com o PanelHost em modo --wifi-bench.</value></data>
+  <data name="WifiOffBody" xml:space="preserve"><value>O PanelHost não está respondendo, então nada escuta na rede. Pelo cabo USB tudo funciona como sempre. Abra o PanelHost para ligar o Wi-Fi.</value></data>
   <data name="WifiWindowFormat" xml:space="preserve"><value>Janela Wi-Fi aberta. Fecha em {0}.</value></data>
   <data name="WifiEndpointFormat" xml:space="preserve"><value>Este PC em {0}, porta de sessão {1}.</value></data>
   <data name="WifiAddDevice" xml:space="preserve"><value>Adicionar aparelho</value></data>
@@ -613,7 +613,7 @@
   <data name="WifiApproveNameCaption" xml:space="preserve"><value>Nome que o aparelho informou (qualquer aparelho pode escolher qualquer nome)</value></data>
   <data name="WifiApproveFingerprintCaption" xml:space="preserve"><value>Impressão digital da chave (SHA-256)</value></data>
   <data name="WifiApproveCompare" xml:space="preserve"><value>Compare com a tela do tablet, bloco por bloco. Só aprove se os 8 blocos forem iguais.</value></data>
-  <data name="WifiApproveScope" xml:space="preserve"><value>Se você aprovar, o tablet poderá ver o painel por Wi-Fi. Nesta fase não há Desktop, Stream Deck nem controle do PC.</value></data>
+  <data name="WifiApproveScope" xml:space="preserve"><value>Se você aprovar, o tablet poderá ver os painéis e usar Stream Deck, música e mixer por Wi-Fi. Modo Desktop, microfone e encerrar programa continuam só no cabo.</value></data>
   <data name="WifiApproveRespondFormat" xml:space="preserve"><value>Responda em {0}.</value></data>
   <data name="WifiApprove" xml:space="preserve"><value>Aprovar</value></data>
   <data name="WifiDeny" xml:space="preserve"><value>Recusar</value></data>
@@ -625,7 +625,7 @@
   <data name="WifiOutcomeAbandoned" xml:space="preserve"><value>O tablet desistiu do pedido antes da sua resposta. Nada foi liberado. Gere outro convite.</value></data>
   <data name="WifiOutcomeLimit" xml:space="preserve"><value>Limite de aparelhos atingido. Nada foi liberado. Revogue um aparelho da lista e gere outro convite.</value></data>
   <data name="WifiDevicesTitle" xml:space="preserve"><value>Aparelhos pareados</value></data>
-  <data name="WifiDevicesEmpty" xml:space="preserve"><value>Nenhum aparelho pareado nesta janela.</value></data>
+  <data name="WifiDevicesEmpty" xml:space="preserve"><value>Nenhum aparelho pareado.</value></data>
   <data name="WifiDeviceStateActive" xml:space="preserve"><value>Ativo</value></data>
   <data name="WifiDeviceStateIssued" xml:space="preserve"><value>Pareado, ainda não conectou</value></data>
   <data name="WifiDeviceStateRevoked" xml:space="preserve"><value>Revogado</value></data>
@@ -638,7 +638,7 @@
   <data name="WifiErrorPairingOpen" xml:space="preserve"><value>Já existe um convite aberto. Cancele-o antes de gerar outro.</value></data>
   <data name="WifiErrorNoRequest" xml:space="preserve"><value>Esse pedido não está mais aguardando aprovação.</value></data>
   <data name="WifiErrorUnknownDevice" xml:space="preserve"><value>Aparelho desconhecido.</value></data>
-  <data name="WifiErrorWindowClosed" xml:space="preserve"><value>A janela Wi-Fi já fechou.</value></data>
+  <data name="WifiErrorWindowClosed" xml:space="preserve"><value>O Wi-Fi não está no ar agora.</value></data>
   <data name="WifiErrorInvalid" xml:space="preserve"><value>Pedido inválido.</value></data>
   <data name="WifiErrorUnavailable" xml:space="preserve"><value>Sem resposta do Wi-Fi do PanelHost.</value></data>
   <data name="WifiErrorFailed" xml:space="preserve"><value>A operação falhou. Nada foi liberado.</value></data>
@@ -651,4 +651,18 @@
   <data name="WifiDevicesNotice" xml:space="preserve"><value>Nesta fase de teste, os aparelhos que se conectaram são revogados quando a janela fecha. Será preciso parear de novo.</value></data>
   <data name="NavIntegrations" xml:space="preserve"><value>Integrações</value></data>
   <data name="NavIntegrationsDescription" xml:space="preserve"><value>Conecte o PanelOS a outros programas: pedidos do Claude Code, avisos e encerrar processos pelo tablet.</value></data>
+  <data name="TabletTransportWifi" xml:space="preserve"><value>Wi-Fi</value></data>
+  <data name="WifiSwitch" xml:space="preserve"><value>Usar o tablet por Wi-Fi quando o cabo estiver fora</value></data>
+  <data name="WifiSwitchHint" xml:space="preserve"><value>Com o cabo conectado, o cabo sempre é usado. Só aparelhos que você aprovou conectam, e só na rede de casa. Continua ligado depois de reiniciar o PC.</value></data>
+  <data name="WifiDailyRunning" xml:space="preserve"><value>Wi-Fi pronto. Sem o cabo, o tablet pareado conecta sozinho.</value></data>
+  <data name="WifiAllowFirewall" xml:space="preserve"><value>Autorizar no Windows</value></data>
+  <data name="WifiErrorFirewall" xml:space="preserve"><value>O Windows não criou a autorização. Nada mudou; clique em Autorizar no Windows para tentar de novo.</value></data>
+  <data name="WifiBlockedStarting" xml:space="preserve"><value>Ligando o Wi-Fi…</value></data>
+  <data name="WifiBlockedFirewall" xml:space="preserve"><value>Falta uma autorização do Windows, que é pedida uma vez só. Ela libera as portas 40001 e 40002 apenas para aparelhos da sua rede de casa.</value></data>
+  <data name="WifiBlockedNoNetwork" xml:space="preserve"><value>O PC está sem rede local. O Wi-Fi do tablet volta sozinho quando a rede voltar.</value></data>
+  <data name="WifiBlockedNotPrivate" xml:space="preserve"><value>O Windows trata esta rede como pública, e o PanelOS não abre nada nela. Se for a rede da sua casa, mude para Rede privada nas Configurações do Windows, em Rede e Internet.</value></data>
+  <data name="WifiBlockedUnsupported" xml:space="preserve"><value>Esta versão do Windows não tem a segurança que o Wi-Fi do tablet exige.</value></data>
+  <data name="WifiBlockedPortBusy" xml:space="preserve"><value>Outro programa está usando as portas 40001 ou 40002. O PanelOS tenta de novo sozinho.</value></data>
+  <data name="WifiBlockedFailed" xml:space="preserve"><value>O Wi-Fi não conseguiu ligar. O PanelOS tenta de novo sozinho; os detalhes estão em Diagnóstico.</value></data>
+  <data name="WifiDevicesNoticeDaily" xml:space="preserve"><value>Cada aparelho continua pareado até você revogar. Por segurança, o pareamento vence depois de um ano e precisa ser refeito.</value></data>
 </root>

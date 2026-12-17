@@ -490,6 +490,7 @@ public sealed class DashboardViewModel : ObservableObject
     {
         TabletTransports.Usb => Strings.Get("TabletTransportUsb"),
         TabletTransports.Adb => Strings.Get("TabletTransportAdb"),
+        TabletTransports.Wifi => Strings.Get("TabletTransportWifi"),
         null => Strings.Get("TabletTransportUnpublished"),
         _ => transport,
     };

@@ -458,7 +458,8 @@ public sealed class StreamDeckSessionTests
             AudioMixerService? audioMixer = null,
             AiUsageService? aiUsage = null,
             PcContextService? pcContext = null,
-            HomelabService? homelab = null)
+            HomelabService? homelab = null,
+            bool overWifi = false)
         {
             var ownsRuntime = runtime is null;
             runtime ??= CreateRuntime(maximumIconBytes);
@@ -485,7 +486,8 @@ public sealed class StreamDeckSessionTests
                 audioMixer: audioMixer,
                 aiUsage: aiUsage,
                 pcContext: pcContext,
-                homelab: homelab);
+                homelab: homelab,
+                overWifi: overWifi);
             var sessionTask = session.HandleAsync(
                 new StreamPanelConnection(
                     PanelChannelId.Control,

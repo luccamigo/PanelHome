@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Management;
 using System.Net;
 using System.Net.NetworkInformation;
+using PanelOS.Windows.Wifi;
 
 namespace PanelHost.Security.Wifi;
 
@@ -25,8 +26,35 @@ internal sealed record WifiNetworkFacts(bool Assigned, string InterfaceId, strin
         : null;
 }
 
+// The network that the everyday service uses, or the stable code of the reason why there is none.
+internal sealed record WifiNetworkChoice(WifiLanBinding? Binding, string? BlockedReason);
+
 internal static class WifiWindowsNetwork
 {
+    // The address comes from DHCP and can change, so it is found again at each start instead of being stored.
+    // A network with a router comes first: that is the home network, and not a cable between two devices.
+    public static WifiNetworkChoice Choose()
+    {
+        var candidates =
+            from nic in NetworkInterface.GetAllNetworkInterfaces()
+            where nic.OperationalStatus == OperationalStatus.Up &&
+                nic.NetworkInterfaceType is NetworkInterfaceType.Ethernet or NetworkInterfaceType.Wireless80211
+            let properties = nic.GetIPProperties()
+            from unicast in properties.UnicastAddresses
+            where WifiBenchOptions.IsPrivate(unicast.Address)
+            let routed = properties.GatewayAddresses.Any(gateway => WifiBenchOptions.IsPrivate(gateway.Address))
+            orderby routed descending, nic.NetworkInterfaceType == NetworkInterfaceType.Ethernet descending, unicast.Address.ToString()
+            select unicast.Address;
+        var notPrivate = false;
+        foreach (var address in candidates.Take(8).ToArray())
+        {
+            var facts = Inspect(address);
+            if (facts.WhyNotReady() is null) return new(Capture(address), null);
+            notPrivate |= facts.Physical && !facts.Private;
+        }
+        return new(null, notPrivate ? WifiAdminProtocol.BlockedNetworkNotPrivate : WifiAdminProtocol.BlockedNoNetwork);
+    }
+
     // Both facts are supplied by Windows for this exact interface index, never inferred from its name.
     public static WifiNetworkFacts Inspect(IPAddress address)
     {

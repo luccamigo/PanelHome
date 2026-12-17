@@ -44,7 +44,7 @@ public sealed class WifiAdminPipeTests
             };
             rig.Backend = new WifiAdminBackend(rig.Registry, rig._roots.Root, rig._roots.Server, new WifiHandshakeAdmission(), rig.Counters,
                 IPAddress.Parse("192.168.1.2"), 40002, 40001, 180, () => new TcpListener(IPAddress.Loopback, 0), _ => true, rig.Window.Token);
-            rig._server = new WifiAdminPipeServer(rig.Backend, rig.PipeName).RunAsync(rig.Window.Token);
+            rig._server = new WifiAdminPipeServer(rig.Backend.Handle, rig.PipeName).RunAsync(rig.Window.Token);
             rig.Client = new WifiAdminClient(rig.PipeName);
             return rig;
         }

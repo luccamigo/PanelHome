@@ -126,6 +126,7 @@ public static class TabletTransports
 {
     public const string Usb = "usb";
     public const string Adb = "adb";
+    public const string Wifi = "wifi";
 }
 
 public sealed record DisplayManagementSnapshot(

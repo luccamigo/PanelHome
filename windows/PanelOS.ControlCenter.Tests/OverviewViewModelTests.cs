@@ -210,6 +210,7 @@ public sealed class OverviewViewModelTests
     [TestMethod]
     [DataRow(TabletTransports.Usb, "Conexão: Cabo USB")]
     [DataRow(TabletTransports.Adb, "Conexão: ADB (desenvolvimento)")]
+    [DataRow(TabletTransports.Wifi, "Conexão: Wi-Fi")]
     [DataRow(null, "Conexão: Não publicado pelo agente")]
     public void TheConnectionLineSaysOnlyWhatTheAgentPublished(string? transport, string expected)
     {
@@ -263,6 +264,13 @@ public sealed class OverviewViewModelTests
         management.Publish(Snapshots.Healthy());
         Assert.AreEqual("Conexão: Cabo USB + Wi-Fi, 2 aparelhos conectados", overview.ConnectionText);
         Assert.AreEqual("Conexão: Cabo USB", connected.ConnectionText);
+
+        var healthy = Snapshots.Healthy();
+        client.Connected = [true];
+        await wifi.RefreshAsync(CancellationToken.None);
+        management.Publish(healthy with { Tablet = healthy.Tablet with { Transport = TabletTransports.Wifi } });
+        Assert.AreEqual("Conexão: Wi-Fi, 1 aparelho conectado", overview.ConnectionText, "One tablet is named once.");
+        management.Publish(healthy);
 
         client.Connected = null;
         await wifi.RefreshAsync(CancellationToken.None);

@@ -21,6 +21,9 @@ public static class WifiAdminProtocol
     public const string Approve = "approve";
     public const string Deny = "deny";
     public const string Revoke = "revoke";
+    // Everyday service only: the operator's switch. It stays as it was left, also after a restart of the PC.
+    public const string Enable = "enable";
+    public const string Disable = "disable";
 
     public const string ModeQr = "qr";
     public const string ModeCode = "code";
@@ -34,6 +37,15 @@ public static class WifiAdminProtocol
     public const string ErrorUnknownDevice = "unknown_device";
     public const string ErrorWindowClosed = "window_closed";
     public const string ErrorFailed = "failed";
+
+    // Why the everyday service is on but not reachable.
+    public const string BlockedStarting = "starting";
+    public const string BlockedFirewall = "firewall_missing";
+    public const string BlockedNoNetwork = "no_network";
+    public const string BlockedNetworkNotPrivate = "network_not_private";
+    public const string BlockedUnsupported = "unsupported_host";
+    public const string BlockedPortBusy = "port_busy";
+    public const string BlockedFailed = "failed";
 
     public static JsonSerializerOptions JsonOptions { get; } = new()
     {
@@ -61,7 +73,10 @@ public sealed record WifiAdminStatus(
     WifiAdminPairing? Pairing,
     IReadOnlyList<WifiAdminDevice> Devices,
     // SHA-256 of this PC's root key (64 hex): the value the tablet shows for "the PC" so the operator can compare both screens.
-    string? HostId = null);
+    string? HostId = null,
+    // Null in the bench window. In the everyday service: the switch, and the reason when it is on but not reachable.
+    bool? Enabled = null,
+    string? BlockedReason = null);
 
 /// <summary>
 /// The open invitation. Qr / Code hold the secret that lets a device ask to pair: they exist only while the

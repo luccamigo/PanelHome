@@ -398,6 +398,44 @@ public sealed class AudioMixerServiceTests
         Assert.AreEqual(0, _backend.Reads);
     }
 
+    [TestMethod]
+    public async Task WifiSessionMixesButNeverSeesOrTouchesTheMicrophone()
+    {
+        await using var harness = await Harness.StartAsync([ProtocolFeatures.AudioMixer], audioMixer: _service, overWifi: true);
+        var state = await UntilAsync(harness, state => state.Available);
+        Assert.IsNull(state.Microphone);
+        Assert.AreEqual(0, state.Inputs.Count);
+        Assert.AreEqual(2, state.Outputs.Count);
+        var input = _service.GetState().Inputs.Single().Id;
+        var mutes = _backend.Muted.Count;
+
+        foreach (var command in new[]
+        {
+            new CommandMessage { Command = CommandNames.AudioMixerMicMute, Enabled = false },
+            new CommandMessage { Command = CommandNames.AudioMixerMicMute, Enabled = true },
+            new CommandMessage { Command = CommandNames.AudioMixerTalkMode, Enabled = true },
+            new CommandMessage { Command = CommandNames.AudioMixerTalk, Enabled = true },
+            new CommandMessage { Command = CommandNames.AudioMixerSetDefault, TargetId = input },
+        })
+        {
+            await harness.SendAsync(command);
+            Assert.AreEqual(ErrorCodes.UnknownCommand,
+                (await harness.ReadUntilAsync<ErrorMessage>(MessageTypes.Error)).Code, command.Command);
+        }
+        Assert.AreEqual(mutes, _backend.Muted.Count);
+
+        await harness.SendAsync(new CommandMessage
+        {
+            Command = CommandNames.AudioMixerSessionVolume, TargetId = state.Apps.Single().Id, Value = 7,
+        });
+        await UntilAsync(harness, state => state.Apps.Single().VolumePercent == 7);
+        await harness.SendAsync(new CommandMessage
+        {
+            Command = CommandNames.AudioMixerSetDefault, TargetId = state.Outputs.Single(output => !output.IsDefault).Id,
+        });
+        await UntilAsync(harness, state => state.Outputs.Single(output => output.IsDefault).Name == "Fone");
+    }
+
     private static async Task<AudioMixerStateMessage> UntilAsync(
         Harness harness, Func<AudioMixerStateMessage, bool> predicate)
     {

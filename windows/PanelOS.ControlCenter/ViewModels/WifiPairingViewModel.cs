@@ -21,7 +21,8 @@ public sealed record WifiDeviceItem(
 /// The Wi-Fi page: open a pairing invitation (QR, or a typed code when the camera cannot read it), show the request that
 /// arrives with the device's name and FULL key fingerprint, let the operator approve or refuse it, and list and revoke
 /// paired devices. Everything goes through the user-only admin pipe of the process that owns the WiFi identity; when that
-/// process is not running (the default) the page says the Wi-Fi is off, because it is.
+/// process is not running the page says the Wi-Fi is off, because it is. The everyday service also answers while it is off:
+/// then the page has the switch, and says what is missing when the Wi-Fi is on but cannot be reached yet.
 /// </summary>
 /// <remarks>
 /// The QR / code is a one-use secret. It is kept in memory only while the invitation is open, never copied, logged or
@@ -41,7 +42,11 @@ public sealed class WifiPairingViewModel : ObservableObject
     private readonly IQrEncoder _qr;
     private readonly IConfirmationService _confirmation;
     private readonly Func<TimeSpan, CancellationToken, Task> _delay;
+    private readonly Func<CancellationToken, Task<bool>> _addFirewallRule;
     private bool _isAvailable;
+    private bool _canSwitch;
+    private bool _isEnabled;
+    private string? _blockedReason;
     private string _windowText = string.Empty;
     private string _endpointText = string.Empty;
     private bool _hasInvitation;
@@ -64,13 +69,17 @@ public sealed class WifiPairingViewModel : ObservableObject
     private string? _errorText;
 
     public WifiPairingViewModel(IWifiAdminClient client, IQrEncoder qr, IConfirmationService confirmation,
-        Func<TimeSpan, CancellationToken, Task>? delay = null)
+        Func<TimeSpan, CancellationToken, Task>? delay = null, Func<CancellationToken, Task<bool>>? addFirewallRule = null)
     {
         ArgumentNullException.ThrowIfNull(client);
         ArgumentNullException.ThrowIfNull(qr);
         ArgumentNullException.ThrowIfNull(confirmation);
         _client = client; _qr = qr; _confirmation = confirmation;
         _delay = delay ?? Task.Delay;
+        _addFirewallRule = addFirewallRule ?? WifiFirewall.AddWithApprovalAsync;
+        ToggleCommand = new AsyncRelayCommand(ct => SendAsync(new(WifiAdminProtocol.Version,
+            IsEnabled ? WifiAdminProtocol.Disable : WifiAdminProtocol.Enable), ct), () => CanSwitch);
+        AllowFirewallCommand = new AsyncRelayCommand(AllowFirewallAsync, () => NeedsFirewall);
         OpenQrCommand = new AsyncRelayCommand(ct => OpenAsync(WifiAdminProtocol.ModeQr, ct), () => IsAvailable && !HasInvitation);
         OpenCodeCommand = new AsyncRelayCommand(ct => OpenAsync(WifiAdminProtocol.ModeCode, ct), () => IsAvailable);
         CancelCommand = new AsyncRelayCommand(ct => SendAsync(new(WifiAdminProtocol.Version, WifiAdminProtocol.CancelPairing), ct), () => HasInvitation);
@@ -82,6 +91,8 @@ public sealed class WifiPairingViewModel : ObservableObject
     }
 
     public ObservableCollection<WifiDeviceItem> Devices { get; } = [];
+    public AsyncRelayCommand ToggleCommand { get; }
+    public AsyncRelayCommand AllowFirewallCommand { get; }
     public AsyncRelayCommand OpenQrCommand { get; }
     public AsyncRelayCommand OpenCodeCommand { get; }
     public AsyncRelayCommand CancelCommand { get; }
@@ -100,7 +111,17 @@ public sealed class WifiPairingViewModel : ObservableObject
     /// <summary>The window card (window time and the buttons that open an invitation) is hidden while an invitation is open, so the QR fits.</summary>
     public bool ShowWindowCard => !HasInvitation;
 
-    public bool IsAvailable { get => _isAvailable; private set { if (SetProperty(ref _isAvailable, value)) { OnPropertyChanged(nameof(IsOff)); RaiseCommands(); } } }
+    /// <summary>The everyday service answers, so the page has its switch. False in the bench window and without PanelHost.</summary>
+    public bool CanSwitch { get => _canSwitch; private set { if (SetProperty(ref _canSwitch, value)) { OnPropertyChanged(nameof(ShowOffCard)); OnPropertyChanged(nameof(DevicesNotice)); RaiseCommands(); } } }
+    public bool IsEnabled { get => _isEnabled; private set => SetProperty(ref _isEnabled, value); }
+    public bool NeedsFirewall => _blockedReason == WifiAdminProtocol.BlockedFirewall;
+    /// <summary>Why the Wi-Fi is on but not reachable yet; null when it is off or working.</summary>
+    public string? BlockedText => _blockedReason is null ? null : BlockedMessage(_blockedReason);
+    public bool IsBlocked => _blockedReason is not null;
+    public bool ShowOffCard => IsOff && !CanSwitch;
+    public string DevicesNotice => Strings.Get(CanSwitch ? "WifiDevicesNoticeDaily" : "WifiDevicesNotice");
+
+    public bool IsAvailable { get => _isAvailable; private set { if (SetProperty(ref _isAvailable, value)) { OnPropertyChanged(nameof(IsOff)); OnPropertyChanged(nameof(ShowOffCard)); RaiseCommands(); } } }
     public bool IsOff => !_isAvailable;
     public string WindowText { get => _windowText; private set => SetProperty(ref _windowText, value); }
     public string EndpointText { get => _endpointText; private set => SetProperty(ref _endpointText, value); }
@@ -154,6 +175,14 @@ public sealed class WifiPairingViewModel : ObservableObject
         return SendAsync(new(WifiAdminProtocol.Version, WifiAdminProtocol.OpenPairing, mode), cancellationToken);
     }
 
+    private async Task AllowFirewallAsync(CancellationToken cancellationToken)
+    {
+        var added = await _addFirewallRule(cancellationToken).ConfigureAwait(true);
+        // "Enable" again makes the host look at the rule now instead of at its next round.
+        if (added) await SendAsync(new(WifiAdminProtocol.Version, WifiAdminProtocol.Enable), cancellationToken).ConfigureAwait(true);
+        else ErrorText = Strings.Get("WifiErrorFirewall");
+    }
+
     private Task DecideAsync(string type, CancellationToken cancellationToken) =>
         // The fingerprint sent back is the one the operator was shown: an approval of a different request is refused.
         SendAsync(new(WifiAdminProtocol.Version, type, Fingerprint: _pendingRawFingerprint), cancellationToken);
@@ -174,16 +203,22 @@ public sealed class WifiPairingViewModel : ObservableObject
     private void Apply(WifiAdminResponse response, bool reportError)
     {
         var status = response.Status;
+        CanSwitch = status?.Enabled is not null;
+        IsEnabled = status?.Enabled == true;
+        // A click that changed nothing still has to put the switch back.
+        OnPropertyChanged(nameof(IsEnabled));
+        SetBlocked(status?.BlockedReason);
         if (status is null || !status.Running)
         {
             Clear();
             // "Off" is the normal state, not an error; only a command that failed for another reason is reported.
-            ErrorText = reportError && response.Error is { } code && code != WifiAdminProtocol.ErrorUnavailable ? ErrorMessage(code) : null;
+            if (reportError || !NeedsFirewall)
+                ErrorText = reportError && response.Error is { } code && code != WifiAdminProtocol.ErrorUnavailable ? ErrorMessage(code) : null;
             return;
         }
         IsAvailable = true;
         ErrorText = response.Ok ? null : ErrorMessage(response.Error);
-        WindowText = Strings.Format("WifiWindowFormat", Clock(status.WindowSecondsLeft));
+        WindowText = IsEnabled ? Strings.Get("WifiDailyRunning") : Strings.Format("WifiWindowFormat", Clock(status.WindowSecondsLeft));
         EndpointText = Strings.Format("WifiEndpointFormat", status.BindAddress, status.SessionPort);
         HostFingerprintRows = status.HostId is { Length: 64 } hostId ? FingerprintRows(hostId) : [];
         ApplyPairing(status.Pairing);
@@ -275,8 +310,17 @@ public sealed class WifiPairingViewModel : ObservableObject
         Devices.Clear();
     }
 
+    private void SetBlocked(string? reason)
+    {
+        if (_blockedReason == reason) return;
+        _blockedReason = reason;
+        OnPropertyChanged(nameof(NeedsFirewall)); OnPropertyChanged(nameof(BlockedText)); OnPropertyChanged(nameof(IsBlocked));
+        AllowFirewallCommand.RaiseCanExecuteChanged();
+    }
+
     private void RaiseCommands()
     {
+        ToggleCommand.RaiseCanExecuteChanged();
         OpenQrCommand.RaiseCanExecuteChanged(); OpenCodeCommand.RaiseCanExecuteChanged(); CancelCommand.RaiseCanExecuteChanged();
         ApproveCommand.RaiseCanExecuteChanged(); DenyCommand.RaiseCanExecuteChanged();
     }
@@ -323,6 +367,17 @@ public sealed class WifiPairingViewModel : ObservableObject
         "LimitReached" => Strings.Get("WifiOutcomeLimit"),
         _ => string.Empty,
     };
+
+    private static string BlockedMessage(string reason) => Strings.Get(reason switch
+    {
+        WifiAdminProtocol.BlockedStarting => "WifiBlockedStarting",
+        WifiAdminProtocol.BlockedFirewall => "WifiBlockedFirewall",
+        WifiAdminProtocol.BlockedNoNetwork => "WifiBlockedNoNetwork",
+        WifiAdminProtocol.BlockedNetworkNotPrivate => "WifiBlockedNotPrivate",
+        WifiAdminProtocol.BlockedUnsupported => "WifiBlockedUnsupported",
+        WifiAdminProtocol.BlockedPortBusy => "WifiBlockedPortBusy",
+        _ => "WifiBlockedFailed",
+    });
 
     private static string ErrorMessage(string? code) => code switch
     {

@@ -177,6 +177,22 @@ internal sealed class WifiIdentityStore
         if (clean) File.Delete(GuardPath);
     }
 
+    public bool HasPendingGuard => File.Exists(GuardPath);
+
+    // The server certificate lasts one year and the devices pin the root, so a new one with the same key is invisible
+    // to them. Only the owner of the store calls this, before opening the registry.
+    public WifiIdentity LoadRenewed(DateTimeOffset now, TimeSpan? margin = null)
+    {
+        var state = Load();
+        using var server = OpenCertificate(state.ServerDer, state.ServerKey);
+        if (server.NotAfter.ToUniversalTime() > now.UtcDateTime.Add(margin ?? TimeSpan.FromDays(60))) return state;
+        using var root = OpenCertificate(state.RootDer, state.RootKey);
+        using var renewed = WifiCertificates.Issue(root, server.PublicKey.ExportSubjectPublicKeyInfo(), true, now);
+        if (renewed.NotAfter <= server.NotAfter) return state;
+        Save(state with { ServerDer = Convert.ToBase64String(renewed.RawData) });
+        return Load();
+    }
+
     // Read-only preview of what RecoverAuthorizationLocally would do. Fails (IOException) while the
     // owning host still has the guard open, so it also tells the operator the owner must stop first.
     public WifiRecoveryPlan PlanRecovery()
@@ -200,8 +216,9 @@ internal sealed class WifiIdentityStore
         return new(WifiRecoveryScope.AllPeers, null);
     }
 
-    // Explicit local recovery, never an automatic startup fallback. An unreadable
-    // or legacy marker cannot identify intent and therefore revokes every grant.
+    // Explicit in the bench; the everyday service calls it at start, because Windows ends the host without notice at
+    // every shutdown. It only ever removes access: a plain owner marker changes nothing, an interrupted revocation is
+    // finished, and an unreadable or legacy marker cannot identify intent and therefore revokes every grant.
     public WifiRecoveryPlan RecoverAuthorizationLocally()
     {
         WifiRecoveryPlan plan;
