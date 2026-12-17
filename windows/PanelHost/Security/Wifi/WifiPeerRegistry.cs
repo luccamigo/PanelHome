@@ -24,6 +24,10 @@ internal sealed class WifiPeerRegistry : IDisposable
     // waits for the heartbeat. Its new handshake proves the same key and ends the old session. Another device never can.
     public bool SameDeviceReplacesSession { get; init; }
 
+    // A registry that could not write refuses everyone from then on, so its owner must close the port and start again.
+    // Called under the registry lock: it must only schedule work.
+    public Action? Failed { get; init; }
+
     public WifiPeerRegistry(WifiIdentityStore store, TimeProvider? clock = null)
     { _store = store; _clock = clock ?? TimeProvider.System; _state = store.Load(); _guard = store.BeginAuthorization(); }
     private static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
@@ -121,8 +125,7 @@ internal sealed class WifiPeerRegistry : IDisposable
             }
             catch
             {
-                _failed = true;
-                foreach (var cancellation in _sessions.Values) cancellation.Cancel();
+                Fail();
                 throw;
             }
             finally
@@ -139,10 +142,16 @@ internal sealed class WifiPeerRegistry : IDisposable
         try { _store.Save(state); _state = state; }
         catch
         {
-            _failed = true;
-            foreach (var cancellation in _sessions.Values) cancellation.Cancel();
+            Fail();
             throw;
         }
+    }
+
+    private void Fail()
+    {
+        _failed = true;
+        foreach (var cancellation in _sessions.Values) cancellation.Cancel();
+        Failed?.Invoke();
     }
 
     public void Dispose()

@@ -90,11 +90,17 @@ internal sealed class PanelHostRuntimeState : IPanelVideoRuntimeObserver, IDispo
         }
     }
 
+    /// <summary>
+    /// Registers a control session and returns its generation. A Wi-Fi session that arrives while the cable has the
+    /// panel is refused with 0, decided under the same lock: the cable always wins, whatever the order of arrival.
+    /// </summary>
     internal long ControlConnected(int protocolVersion, IReadOnlyList<string> features, string? transport = null)
     {
         ArgumentNullException.ThrowIfNull(features);
         var generation = Interlocked.Increment(ref _controlGeneration);
-        Update(snapshot => snapshot with
+        var refused = false;
+        UpdateIf(snapshot => !(refused = transport == TabletTransports.Wifi &&
+            snapshot.Tablet.ControlConnected && snapshot.Tablet.Transport != TabletTransports.Wifi), snapshot => snapshot with
         {
             Tablet = snapshot.Tablet with
             {
@@ -105,7 +111,7 @@ internal sealed class PanelHostRuntimeState : IPanelVideoRuntimeObserver, IDispo
                 Transport = transport ?? _transport,
             },
         });
-        return generation;
+        return refused ? 0 : generation;
     }
 
     internal void ControlDisconnected(long generation) =>

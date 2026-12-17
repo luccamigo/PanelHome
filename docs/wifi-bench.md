@@ -149,7 +149,7 @@ o que o teste `Documented_bench_sequence_ends_with_the_documented_counters` exig
 |---|---|
 | `authenticated` / `completed` | sessões que passaram o mTLS / sessões encerradas |
 | `origin_refused` | origem fora da sub-rede ligada (fechada antes de qualquer TLS) |
-| `admission_refused` | quinta conexão simultânea, rajada ou 12 por minuto excedidos |
+| `admission_refused` | quinta conexão simultânea do mesmo endereço, rajada ou 12 por minuto excedidos, ou o total de todos |
 | `tls_no_certificate` / `tls_invalid_certificate` | sem certificado de cliente / cadeia, EKU ou raiz inválidos |
 | `tls_revoked` / `tls_not_authorized` | chave na lista de revogados / certificado válido mas sem concessão ativa |
 | `tls_other` | TLS 1.2, ALPN errado, handshake abandonado ou estourado (5 s), reset |

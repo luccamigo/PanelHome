@@ -24,37 +24,55 @@ internal sealed record WifiBenchOptions(bool Enabled = false, string BindAddress
     }
 }
 
-// One shared instance for every bench port. No waiting queue or task before admission.
+// One shared instance for the session port and the pairing port. No waiting queue or task before admission. Each source
+// address has its own quota, so one noisy device on the network cannot keep the paired tablet out; the totals bound the
+// work for all of them together, and with it the number of addresses remembered.
 internal sealed class WifiHandshakeAdmission(TimeProvider? clock = null)
 {
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
+    private const int TotalActive = 16;
+    private const int TotalPerMinute = 60;
     private readonly object _gate = new();
-    private readonly Queue<long> _attempts = new();
-    private int _active;
-    private double _tokens = 4;
-    private long? _refilled;
+    private readonly Dictionary<IPAddress, Source> _sources = new();
 
-    public IDisposable? TryEnter()
+    private sealed class Source
+    {
+        public readonly Queue<long> Attempts = new();
+        public int Active;
+        public double Tokens = 4;
+        public long Refilled;
+    }
+
+    public IDisposable? TryEnter(IPAddress address)
     {
         lock (_gate)
         {
             var now = _clock.GetTimestamp();
-            _tokens = Math.Min(4, _tokens + (_refilled is { } previous ? _clock.GetElapsedTime(previous, now).TotalSeconds / 5 : 0));
-            _refilled = now;
-            while (_attempts.TryPeek(out var first) && _clock.GetElapsedTime(first, now) >= TimeSpan.FromMinutes(1)) _attempts.Dequeue();
-            if (_active >= 4 || _tokens < 1 || _attempts.Count >= 12) return null;
-            _tokens--; _attempts.Enqueue(now); _active++;
-            return new Lease(this);
+            foreach (var (key, known) in _sources)
+            {
+                while (known.Attempts.TryPeek(out var first) && _clock.GetElapsedTime(first, now) >= TimeSpan.FromMinutes(1)) known.Attempts.Dequeue();
+                // After a minute the burst is full again: a forgotten source and a new one are the same.
+                if (known.Active == 0 && known.Attempts.Count == 0) _sources.Remove(key);
+            }
+            if (_sources.Values.Sum(known => known.Active) >= TotalActive ||
+                _sources.Values.Sum(known => known.Attempts.Count) >= TotalPerMinute) return null;
+            // Only an admitted connection is remembered, so the totals also bound this table.
+            if (!_sources.TryGetValue(address, out var source)) _sources[address] = source = new Source { Refilled = now };
+            source.Tokens = Math.Min(4, source.Tokens + _clock.GetElapsedTime(source.Refilled, now).TotalSeconds / 5);
+            source.Refilled = now;
+            if (source.Active >= 4 || source.Tokens < 1 || source.Attempts.Count >= 12) return null;
+            source.Tokens--; source.Attempts.Enqueue(now); source.Active++;
+            return new Lease(this, source);
         }
     }
 
-    private sealed class Lease(WifiHandshakeAdmission owner) : IDisposable
+    private sealed class Lease(WifiHandshakeAdmission owner, Source source) : IDisposable
     {
         private int _disposed;
         public void Dispose()
         {
             if (Interlocked.Exchange(ref _disposed, 1) == 0)
-                lock (owner._gate) owner._active--;
+                lock (owner._gate) source.Active--;
         }
     }
 }

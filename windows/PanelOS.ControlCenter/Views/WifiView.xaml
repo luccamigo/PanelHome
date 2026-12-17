@@ -245,61 +245,63 @@
                         </StackPanel>
                     </Border>
 
-                    <!-- ================= Paired devices ================= -->
-                    <Border Style="{StaticResource PanelCard}" Margin="0,14,0,0">
-                        <StackPanel>
-                            <TextBlock Text="{res:Loc WifiDevicesTitle}" Style="{StaticResource PanelCardTitleText}" />
-                            <TextBlock Text="{res:Loc WifiDevicesEmpty}"
-                                       Style="{StaticResource PanelMutedText}"
-                                       Margin="0,8,0,0"
-                                       Visibility="{Binding Devices.Count, Converter={StaticResource EmptyCountToVisibility}}" />
-                            <ItemsControl ItemsSource="{Binding Devices}" Margin="0,8,0,0">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <Grid Margin="0,6">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-                                            <StackPanel Grid.Column="0">
-                                                <StackPanel Orientation="Horizontal">
-                                                    <Path Data="{Binding StateLevel, Converter={StaticResource StatusLevelToGeometry}}"
-                                                          Fill="{Binding StateLevel, Converter={StaticResource StatusLevelToBrush}}"
-                                                          Style="{StaticResource PanelStatusMark}"
-                                                          VerticalAlignment="Center"
-                                                          Margin="0,0,8,0" />
-                                                    <TextBlock Text="{Binding Name}" Style="{StaticResource PanelValueText}" />
-                                                    <TextBlock Text="{Binding StateText}"
-                                                               Style="{StaticResource PanelMutedText}"
-                                                               Margin="10,0,0,0" />
-                                                    <TextBlock Text="{res:Loc WifiDeviceConnected}"
-                                                               Foreground="{StaticResource PanelStatusGoodBrush}"
-                                                               Margin="10,0,0,0"
-                                                               Visibility="{Binding Connected, Converter={StaticResource BooleanToVisibility}}" />
-                                                </StackPanel>
-                                                <TextBlock Style="{StaticResource PanelCaptionText}" Margin="16,2,0,0">
-                                                    <Run Text="{res:Loc WifiDeviceFingerprintCaption}" />
-                                                    <Run Text="{Binding ShortFingerprint, Mode=OneWay}" FontFamily="Consolas" />
-                                                    <Run Text="{Binding CreatedText, Mode=OneWay}" />
-                                                </TextBlock>
-                                            </StackPanel>
-                                            <Button Grid.Column="1"
-                                                    Content="{res:Loc WifiRevoke}"
-                                                    Command="{Binding DataContext.RevokeCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                    CommandParameter="{Binding}"
-                                                    Style="{StaticResource PanelDangerButton}"
-                                                    VerticalAlignment="Center" />
-                                        </Grid>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                            <TextBlock Text="{Binding DevicesNotice}"
-                                       Style="{StaticResource PanelMutedText}"
-                                       TextWrapping="Wrap"
-                                       Margin="0,12,0,0" />
-                        </StackPanel>
-                    </Border>
                 </StackPanel>
+
+                <!-- ================= Paired devices (also while the everyday Wi-Fi is off) ================= -->
+                <Border Style="{StaticResource PanelCard}" Margin="0,14,0,0"
+                        Visibility="{Binding ShowDevices, Converter={StaticResource BooleanToVisibility}}">
+                    <StackPanel>
+                        <TextBlock Text="{res:Loc WifiDevicesTitle}" Style="{StaticResource PanelCardTitleText}" />
+                        <TextBlock Text="{res:Loc WifiDevicesEmpty}"
+                                   Style="{StaticResource PanelMutedText}"
+                                   Margin="0,8,0,0"
+                                   Visibility="{Binding Devices.Count, Converter={StaticResource EmptyCountToVisibility}}" />
+                        <ItemsControl ItemsSource="{Binding Devices}" Margin="0,8,0,0">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid Margin="0,6">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <StackPanel Orientation="Horizontal">
+                                                <Path Data="{Binding StateLevel, Converter={StaticResource StatusLevelToGeometry}}"
+                                                      Fill="{Binding StateLevel, Converter={StaticResource StatusLevelToBrush}}"
+                                                      Style="{StaticResource PanelStatusMark}"
+                                                      VerticalAlignment="Center"
+                                                      Margin="0,0,8,0" />
+                                                <TextBlock Text="{Binding Name}" Style="{StaticResource PanelValueText}" />
+                                                <TextBlock Text="{Binding StateText}"
+                                                           Style="{StaticResource PanelMutedText}"
+                                                           Margin="10,0,0,0" />
+                                                <TextBlock Text="{res:Loc WifiDeviceConnected}"
+                                                           Foreground="{StaticResource PanelStatusGoodBrush}"
+                                                           Margin="10,0,0,0"
+                                                           Visibility="{Binding Connected, Converter={StaticResource BooleanToVisibility}}" />
+                                            </StackPanel>
+                                            <TextBlock Style="{StaticResource PanelCaptionText}" Margin="16,2,0,0">
+                                                <Run Text="{res:Loc WifiDeviceFingerprintCaption}" />
+                                                <Run Text="{Binding ShortFingerprint, Mode=OneWay}" FontFamily="Consolas" />
+                                                <Run Text="{Binding CreatedText, Mode=OneWay}" />
+                                            </TextBlock>
+                                        </StackPanel>
+                                        <Button Grid.Column="1"
+                                                Content="{res:Loc WifiRevoke}"
+                                                Command="{Binding DataContext.RevokeCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{Binding}"
+                                                Style="{StaticResource PanelDangerButton}"
+                                                VerticalAlignment="Center" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock Text="{Binding DevicesNotice}"
+                                   Style="{StaticResource PanelMutedText}"
+                                   TextWrapping="Wrap"
+                                   Margin="0,12,0,0" />
+                    </StackPanel>
+                </Border>
             </StackPanel>
         </ScrollViewer>
 

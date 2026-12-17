@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
@@ -26,6 +27,9 @@ internal sealed record WifiDailyEnvironment
     public int SessionPort { get; init; } = WifiFirewall.SessionPort;
     public int PairPort { get; init; } = WifiFirewall.PairPort;
     public TimeSpan CheckInterval { get; init; } = TimeSpan.FromSeconds(30);
+    // How long before its end the PC certificate is replaced, and how often a running listener looks at it.
+    public TimeSpan RenewalMargin { get; init; } = TimeSpan.FromDays(60);
+    public TimeSpan RenewalCheck { get; init; } = TimeSpan.FromDays(1);
     public string PipeName { get; init; } = WifiAdminProtocol.PipeName;
 }
 
@@ -48,6 +52,12 @@ internal sealed class WifiDailyService(
     private bool _enabled;
     private string? _blocked = WifiAdminProtocol.BlockedStarting;
     private WifiAdminBackend? _backend;
+    private CancellationTokenSource? _listening;
+    // The switch is off now but the file still says on.
+    private bool _offNotSaved;
+    private readonly object _switchGate = new();
+    // Held by the listener for its whole life. Free means the device list can be read and changed here.
+    private readonly SemaphoreSlim _storeOwner = new(1, 1);
 
     private static TaskCompletionSource NewSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -88,7 +98,8 @@ internal sealed class WifiDailyService(
             }
             if (!enabled)
             {
-                await changed.WaitAsync(token).ConfigureAwait(false);
+                try { await changed.WaitAsync(_offNotSaved ? _environment.CheckInterval : Timeout.InfiniteTimeSpan, token).ConfigureAwait(false); }
+                catch (TimeoutException) { RetrySavingOff(); }
                 continue;
             }
             var reason = await ServeOnceAsync(token).ConfigureAwait(false);
@@ -126,17 +137,30 @@ internal sealed class WifiDailyService(
 
     private async Task ListenAsync(WifiLanBinding selected, CancellationToken token)
     {
+        await _storeOwner.WaitAsync(token).ConfigureAwait(false);
+        try { await ListenAsOwnerAsync(selected, token).ConfigureAwait(false); }
+        finally { _storeOwner.Release(); }
+    }
+
+    private void RecoverStore()
+    {
         if (!_store.Exists) _store.Create();
         if (_store.HasPendingGuard)
         {
             var plan = _store.RecoverAuthorizationLocally();
             logger.LogInformation("Wi-Fi authorization recovered after an unclean stop; removed access: {Scope}", plan.Scope);
         }
-        var identity = _store.LoadRenewed(DateTimeOffset.UtcNow);
-        using var registry = new WifiPeerRegistry(_store) { SameDeviceReplacesSession = true };
+    }
+
+    private async Task ListenAsOwnerAsync(WifiLanBinding selected, CancellationToken token)
+    {
+        RecoverStore();
+        var identity = _store.LoadRenewed(DateTimeOffset.UtcNow, _environment.RenewalMargin);
+        using var window = CancellationTokenSource.CreateLinkedTokenSource(token);
+        // Not Cancel(): the callbacks must not run under the registry lock.
+        using var registry = new WifiPeerRegistry(_store) { SameDeviceReplacesSession = true, Failed = () => window.CancelAfter(0) };
         using var root = WifiIdentityStore.OpenCertificate(identity.RootDer, identity.RootKey);
         using var server = WifiIdentityStore.OpenCertificate(identity.ServerDer, identity.ServerKey);
-        using var window = CancellationTokenSource.CreateLinkedTokenSource(token);
         bool Allows(IPAddress source) => _environment.AllowsSource(selected, source);
         var counters = new WifiBenchCounters();
         var admission = new WifiHandshakeAdmission(); // one limiter for the session port and the pairing port
@@ -148,15 +172,19 @@ internal sealed class WifiDailyService(
         try
         {
             listener.Start(4);
-            lock (_gate) { _backend = admin; _blocked = null; }
+            lock (_gate)
+            {
+                if (!_enabled) return; // switched off while the port was opening
+                (_backend, _blocked, _listening) = (admin, null, window);
+            }
             logger.LogInformation("Wi-Fi is on for paired devices");
-            monitor = MonitorAsync(selected, window);
+            monitor = MonitorAsync(selected, window, server.NotAfter.ToUniversalTime());
             await WifiBenchListener.ServeLoopAsync(listener, Allows, admission, server, root, registry, counters,
                 _ => { }, window.Token, ServeSessionAsync).ConfigureAwait(false);
         }
         finally
         {
-            lock (_gate) { _backend = null; _blocked = WifiAdminProtocol.BlockedStarting; }
+            lock (_gate) { (_backend, _listening) = (null, null); _blocked = WifiAdminProtocol.BlockedStarting; }
             window.Cancel();
             listener.Stop();
             await monitor.ConfigureAwait(false);
@@ -164,9 +192,11 @@ internal sealed class WifiDailyService(
         }
     }
 
-    // Ends the listener when the switch, the network, the address, the network profile or the firewall rule changed.
-    private async Task MonitorAsync(WifiLanBinding selected, CancellationTokenSource window)
+    // Ends the listener when the switch, the network, the address, the network profile or the firewall rule changed, and
+    // when the PC certificate is due: the next start renews it. At most once per check, also when it cannot be renewed.
+    private async Task MonitorAsync(WifiLanBinding selected, CancellationTokenSource window, DateTime certificateEnds)
     {
+        var started = Stopwatch.GetTimestamp();
         try
         {
             while (true)
@@ -179,6 +209,8 @@ internal sealed class WifiDailyService(
                     changed = _changed.Task;
                 }
                 if (!_environment.StillValid(selected) || !_environment.FirewallReady()) break;
+                if (Stopwatch.GetElapsedTime(started) >= _environment.RenewalCheck &&
+                    certificateEnds <= DateTime.UtcNow + _environment.RenewalMargin) break;
                 try { await changed.WaitAsync(_environment.CheckInterval, window.Token).ConfigureAwait(false); }
                 catch (TimeoutException) { }
             }
@@ -223,11 +255,14 @@ internal sealed class WifiDailyService(
                 return Switch(request.Type == WifiAdminProtocol.Enable);
             case WifiAdminProtocol.Status when backend is null:
                 return new(true, null, OfflineStatus());
+            case WifiAdminProtocol.Revoke when backend is null:
+                return RevokeOffline(request.Fingerprint);
             default:
                 if (backend is null) return new(false, WifiAdminProtocol.ErrorWindowClosed, OfflineStatus());
                 try
                 {
                     var response = backend.Handle(request);
+                    if (response.Ok && request.Type is WifiAdminProtocol.Approve or WifiAdminProtocol.Revoke) LogDecision(request.Type);
                     return response with { Status = response.Status! with { WindowSecondsLeft = 0, Enabled = true } };
                 }
                 // The network changed between the lookup and the call.
@@ -235,29 +270,98 @@ internal sealed class WifiDailyService(
         }
     }
 
+    // No name and no key: only that a decision was taken, so a decision nobody remembers can be noticed.
+    private void LogDecision(string type) =>
+        logger.LogInformation("Wi-Fi device {Decision} on this PC", type == WifiAdminProtocol.Approve ? "approved" : "revoked");
+
     private WifiAdminResponse Switch(bool enabled)
     {
-        try { _settings.Save(enabled); }
-        // Off is applied even when it cannot be stored: the operator asked for a closed door.
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        lock (_switchGate)
         {
+            // The operator asked for a closed door: close it first, whatever happens to the file.
             if (!enabled) Apply(false);
-            return new(false, WifiAdminProtocol.ErrorFailed, OfflineStatus());
+            try { _settings.Save(enabled); _offNotSaved = false; }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                if (enabled) return new(false, WifiAdminProtocol.ErrorFailed, OfflineStatus());
+                logger.LogWarning("Wi-Fi is off but the choice could not be stored: {Error}", error.GetType().Name);
+                _offNotSaved = true;
+                Signal(); // the loop starts to retry
+            }
+            if (enabled) Apply(true);
+            return new(true, null, OfflineStatus());
         }
-        Apply(enabled);
-        return new(true, null, OfflineStatus());
+    }
+
+    private void RetrySavingOff()
+    {
+        lock (_switchGate)
+        {
+            if (!_offNotSaved) return;
+            try { _settings.Save(false); _offNotSaved = false; }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
+    // While nothing listens the operator can still remove a device. The store has one owner at a time: here for a moment.
+    private WifiAdminResponse RevokeOffline(string? fingerprint)
+    {
+        if (fingerprint is not { Length: 64 } || !fingerprint.All(char.IsAsciiHexDigit))
+            return new(false, WifiAdminProtocol.ErrorInvalid, OfflineStatus());
+        var keyId = fingerprint.ToUpperInvariant();
+        string? error = null;
+        if (!_storeOwner.Wait(TimeSpan.FromSeconds(2))) return new(false, WifiAdminProtocol.ErrorFailed, OfflineStatus());
+        try
+        {
+            if (!_store.Exists || _store.LoadPeers().All(peer => peer.KeyId != keyId)) error = WifiAdminProtocol.ErrorUnknownDevice;
+            else
+            {
+                RecoverStore();
+                _store.LoadRenewed(DateTimeOffset.UtcNow, _environment.RenewalMargin);
+                using var registry = new WifiPeerRegistry(_store);
+                registry.Revoke(keyId);
+                LogDecision(WifiAdminProtocol.Revoke);
+            }
+        }
+        catch (Exception failure)
+        {
+            logger.LogWarning("Wi-Fi device could not be removed: {Error}", failure.GetType().Name);
+            error = WifiAdminProtocol.ErrorFailed;
+        }
+        finally { _storeOwner.Release(); }
+        return new(error is null, error, OfflineStatus());
+    }
+
+    private WifiAdminDevice[] OfflineDevices()
+    {
+        if (!_storeOwner.Wait(0)) return []; // the listener is starting or ending: the next question gets the list
+        try
+        {
+            return !_store.Exists ? [] : _store.LoadPeers().OrderByDescending(peer => peer.CreatedAt ?? DateTimeOffset.MinValue)
+                .Select(peer => new WifiAdminDevice(peer.KeyId, peer.Label, peer.State, peer.CreatedAt, false)).ToArray();
+        }
+        catch (Exception error)
+        {
+            logger.LogDebug("Wi-Fi devices could not be read: {Error}", error.GetType().Name);
+            return [];
+        }
+        finally { _storeOwner.Release(); }
     }
 
     private void Apply(bool enabled)
     {
+        CancellationTokenSource? listening;
         lock (_gate)
         {
+            listening = enabled ? null : _listening;
             if (_enabled != enabled)
             {
                 (_enabled, _blocked) = (enabled, WifiAdminProtocol.BlockedStarting);
                 logger.LogInformation("Wi-Fi switched {State}", enabled ? "on" : "off");
             }
         }
+        // Off closes the door here, without waiting for the loop to notice.
+        try { listening?.Cancel(); } catch (ObjectDisposedException) { }
         // "On" again means "look now": the Control Center sends it after the firewall approval.
         Signal();
     }
@@ -276,7 +380,9 @@ internal sealed class WifiDailyService(
 
     private WifiAdminStatus OfflineStatus()
     {
+        var devices = OfflineDevices();
         lock (_gate)
-            return new(false, 0, "", _environment.SessionPort, _environment.PairPort, null, [], null, _enabled, _enabled ? _blocked : null);
+            return new(false, 0, "", _environment.SessionPort, _environment.PairPort, null, devices, null, _enabled,
+                _enabled ? _blocked : _offNotSaved ? WifiAdminProtocol.OffNotSaved : null);
     }
 }

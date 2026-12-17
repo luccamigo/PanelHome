@@ -81,6 +81,17 @@ public sealed class WifiPairingViewModelTests
     }
 
     [TestMethod]
+    public async Task While_the_everyday_wifi_is_off_the_devices_stay_listed_and_an_unsaved_off_is_explained()
+    {
+        var (viewModel, client, _, _) = Create();
+        var off = Daily(false, WifiAdminProtocol.OffNotSaved);
+        client.Handler = _ => off with { Status = off.Status! with { Devices = [new WifiAdminDevice(Fingerprint, "Tablet", "Active", null, false)] } };
+        await viewModel.RefreshAsync(CancellationToken.None);
+        Assert.IsTrue(viewModel.ShowDevices); Assert.IsTrue(viewModel.RevokeCommand.CanExecute(viewModel.Devices.Single()));
+        StringAssert.Contains(viewModel.BlockedText!, "pode voltar"); Assert.IsFalse(viewModel.NeedsFirewall);
+    }
+
+    [TestMethod]
     public async Task The_bench_window_and_an_old_host_have_no_switch()
     {
         var (viewModel, client, _, _) = Create();

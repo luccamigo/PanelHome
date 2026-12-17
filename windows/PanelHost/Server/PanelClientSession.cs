@@ -189,6 +189,8 @@ internal sealed class PanelClientSession
                 hello.ProtocolVersion,
                 negotiatedFeatures,
                 _overWifi ? PanelOS.Windows.Management.TabletTransports.Wifi : null) ?? 0;
+            // The cable took the panel while this Wi-Fi session was still negotiating.
+            if (_overWifi && _runtimeState is not null && managementGeneration == 0) return;
             _logger.LogDebug(
                 "Touch negotiated={Negotiated} clientDesktop={ClientDesktop} clientTouch={ClientTouch} nativeAvailable={NativeAvailable}",
                 supportsTouch,
@@ -551,7 +553,8 @@ internal sealed class PanelClientSession
                 _runtimeState?.ControlDisconnected(managementGeneration);
             }
             _videoSessionLifetime?.NotifyControlDisconnected();
-            _touchInjectionService.DeactivateDesktop("control disconnect");
+            // A Wi-Fi session never has touch; its end must not switch off the touch of the cable session that replaced it.
+            if (!_overWifi) _touchInjectionService.DeactivateDesktop("control disconnect");
             if (!_overWifi && _desktopService.State != DesktopServiceState.Stopped)
             {
                 _logger.LogInformation("Desktop client disconnected");

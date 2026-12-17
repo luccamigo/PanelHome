@@ -1117,6 +1117,7 @@ public sealed class PanelClientSessionTests
         }
 
         Assert.AreEqual(DesktopServiceState.Running, desktop.State, "A Wi-Fi goodbye must not stop the cable's display.");
+        Assert.AreEqual(0, touch.DeactivateRequests, "Nor the cable's touch.");
         await desktop.DisposeAsync();
     }
 

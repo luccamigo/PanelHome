@@ -46,6 +46,8 @@ public static class WifiAdminProtocol
     public const string BlockedUnsupported = "unsupported_host";
     public const string BlockedPortBusy = "port_busy";
     public const string BlockedFailed = "failed";
+    // Off now, but the choice is not on disk yet: a restart of the PC could bring the service back on.
+    public const string OffNotSaved = "off_not_saved";
 
     public static JsonSerializerOptions JsonOptions { get; } = new()
     {
@@ -74,7 +76,7 @@ public sealed record WifiAdminStatus(
     IReadOnlyList<WifiAdminDevice> Devices,
     // SHA-256 of this PC's root key (64 hex): the value the tablet shows for "the PC" so the operator can compare both screens.
     string? HostId = null,
-    // Null in the bench window. In the everyday service: the switch, and the reason when it is on but not reachable.
+    // Null in the bench window. In the everyday service: the switch, and the reason when it is on but not reachable (or OffNotSaved).
     bool? Enabled = null,
     string? BlockedReason = null);
 

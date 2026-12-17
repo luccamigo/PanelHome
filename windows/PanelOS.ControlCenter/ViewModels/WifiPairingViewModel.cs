@@ -112,7 +112,7 @@ public sealed class WifiPairingViewModel : ObservableObject
     public bool ShowWindowCard => !HasInvitation;
 
     /// <summary>The everyday service answers, so the page has its switch. False in the bench window and without PanelHost.</summary>
-    public bool CanSwitch { get => _canSwitch; private set { if (SetProperty(ref _canSwitch, value)) { OnPropertyChanged(nameof(ShowOffCard)); OnPropertyChanged(nameof(DevicesNotice)); RaiseCommands(); } } }
+    public bool CanSwitch { get => _canSwitch; private set { if (SetProperty(ref _canSwitch, value)) { OnPropertyChanged(nameof(ShowOffCard)); OnPropertyChanged(nameof(ShowDevices)); OnPropertyChanged(nameof(DevicesNotice)); RaiseCommands(); } } }
     public bool IsEnabled { get => _isEnabled; private set => SetProperty(ref _isEnabled, value); }
     public bool NeedsFirewall => _blockedReason == WifiAdminProtocol.BlockedFirewall;
     /// <summary>Why the Wi-Fi is on but not reachable yet; null when it is off or working.</summary>
@@ -121,8 +121,10 @@ public sealed class WifiPairingViewModel : ObservableObject
     public bool ShowOffCard => IsOff && !CanSwitch;
     public string DevicesNotice => Strings.Get(CanSwitch ? "WifiDevicesNoticeDaily" : "WifiDevicesNotice");
 
-    public bool IsAvailable { get => _isAvailable; private set { if (SetProperty(ref _isAvailable, value)) { OnPropertyChanged(nameof(IsOff)); OnPropertyChanged(nameof(ShowOffCard)); RaiseCommands(); } } }
+    public bool IsAvailable { get => _isAvailable; private set { if (SetProperty(ref _isAvailable, value)) { OnPropertyChanged(nameof(IsOff)); OnPropertyChanged(nameof(ShowOffCard)); OnPropertyChanged(nameof(ShowDevices)); RaiseCommands(); } } }
     public bool IsOff => !_isAvailable;
+    /// <summary>The everyday service lists and removes devices also while the Wi-Fi is off.</summary>
+    public bool ShowDevices => IsAvailable || CanSwitch;
     public string WindowText { get => _windowText; private set => SetProperty(ref _windowText, value); }
     public string EndpointText { get => _endpointText; private set => SetProperty(ref _endpointText, value); }
     public bool HasInvitation { get => _hasInvitation; private set { if (SetProperty(ref _hasInvitation, value)) { OnPropertyChanged(nameof(CanOpenInvitation)); OnPropertyChanged(nameof(ShowInvitation)); OnPropertyChanged(nameof(ShowWindowCard)); OnPropertyChanged(nameof(HasQrInvitation)); if (!value) IsEnlarged = false; RaiseCommands(); } } }
@@ -211,6 +213,7 @@ public sealed class WifiPairingViewModel : ObservableObject
         if (status is null || !status.Running)
         {
             Clear();
+            ApplyDevices(status?.Devices ?? []);
             // "Off" is the normal state, not an error; only a command that failed for another reason is reported.
             if (reportError || !NeedsFirewall)
                 ErrorText = reportError && response.Error is { } code && code != WifiAdminProtocol.ErrorUnavailable ? ErrorMessage(code) : null;
@@ -307,7 +310,6 @@ public sealed class WifiPairingViewModel : ObservableObject
         WindowText = string.Empty; EndpointText = string.Empty; QrModules = null; TypedCode = null;
         InvitationExpiresText = string.Empty; InvitationInstruction = string.Empty;
         PendingLabel = string.Empty; PendingFingerprint = string.Empty; _pendingRawFingerprint = string.Empty;
-        Devices.Clear();
     }
 
     private void SetBlocked(string? reason)
@@ -376,6 +378,7 @@ public sealed class WifiPairingViewModel : ObservableObject
         WifiAdminProtocol.BlockedNetworkNotPrivate => "WifiBlockedNotPrivate",
         WifiAdminProtocol.BlockedUnsupported => "WifiBlockedUnsupported",
         WifiAdminProtocol.BlockedPortBusy => "WifiBlockedPortBusy",
+        WifiAdminProtocol.OffNotSaved => "WifiOffNotSaved",
         _ => "WifiBlockedFailed",
     });
 

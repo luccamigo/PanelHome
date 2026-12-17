@@ -120,7 +120,7 @@ internal sealed class WifiPairingSession : IDisposable
                 var client = await listener.AcceptTcpClientAsync(linked.Token).ConfigureAwait(false);
                 if (client.Client.RemoteEndPoint is not IPEndPoint remote || !_allowsSource(remote.Address))
                 { client.Dispose(); _counters?.Increment(WifiBenchEvent.OriginRefused); continue; }
-                var lease = _admission.TryEnter();
+                var lease = _admission.TryEnter(remote.Address);
                 if (lease is null) { client.Dispose(); _counters?.Increment(WifiBenchEvent.AdmissionRefused); continue; }
                 workers.RemoveAll(worker => worker.IsCompleted);
                 workers.Add(ServeAsync(client, lease, linked));

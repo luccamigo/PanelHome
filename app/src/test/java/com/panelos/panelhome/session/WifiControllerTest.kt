@@ -38,6 +38,7 @@ class WifiControllerTest {
         var gate: CountDownLatch? = null
         var offers = 0; var codes = 0; var cancels = 0; var confirms = 0; var confirmFailures = 0
         var lastCode: WifiTypedCodeFields? = null
+        var onConfirm: () -> Unit = {}
         private fun finish(progress: (PairingProgress) -> Unit): WifiPairedHost {
             progress(PairingProgress(PairingStage.WAITING_FOR_APPROVAL, "AB".repeat(32)))
             gate?.await(5, TimeUnit.SECONDS)
@@ -49,7 +50,7 @@ class WifiControllerTest {
         }
         override fun pairWithOffer(offer: WifiPairingOffer, label: String, progress: (PairingProgress) -> Unit): WifiPairedHost { offers++; return finish(progress) }
         override fun pairWithCode(fields: WifiTypedCodeFields, label: String, progress: (PairingProgress) -> Unit): WifiPairedHost { codes++; lastCode = fields; return finish(progress) }
-        override fun confirm(host: WifiPairedHost) { confirms++; if (confirmFailures > 0) { confirmFailures--; throw java.io.IOException("not yet") } }
+        override fun confirm(host: WifiPairedHost) { confirms++; onConfirm(); if (confirmFailures > 0) { confirmFailures--; throw java.io.IOException("not yet") } }
         override fun cancel() { cancels++ }
     }
 
@@ -63,6 +64,11 @@ class WifiControllerTest {
         apiLevel = api, localNetworkGranted = { granted }, deviceLabel = { "tablet de teste" },
         io = if (unconfined) Dispatchers.Unconfined else Dispatchers.Default,
     ).also { it.onCableIdle(cableIdle) }
+
+    private fun awaitPairing(c: WifiController) {
+        val deadline = System.currentTimeMillis() + 20_000
+        while (c.state.value.pairing is WifiPairingUi.Working && System.currentTimeMillis() < deadline) Thread.sleep(10)
+    }
 
     private fun validQr(): ByteArray {
         // A QR document the strict offer decoder accepts: the shared certificates fixture supplies a real public root.
@@ -248,9 +254,27 @@ class WifiControllerTest {
         c.cancelPairing(); assertEquals(1, pairer.cancels)
         pairer.gate!!.countDown()
         val deadline = System.currentTimeMillis() + 5_000
-        while (c.state.value.pairing !is WifiPairingUi.Done && System.currentTimeMillis() < deadline) Thread.sleep(10)
+        while (c.state.value.pairing is WifiPairingUi.Working && System.currentTimeMillis() < deadline) Thread.sleep(10)
         assertEquals(1, pairer.offers)
-        assertNotNull(c.state.value.paired)
+        assertEquals("cancelled after the PC approved: nothing is kept", WifiPairingUi.Idle, c.state.value.pairing)
+        assertNull(c.state.value.paired); assertTrue(identity.hostIds().isEmpty())
+    }
+
+    @Test fun whatTheUserDoesDuringTheFirstConnectionIsNotUndoneByTheEndOfThePairing() {
+        for (act in listOf<(WifiController) -> Unit>({ it.forget() }, { it.cancelPairing() })) {
+            val c = controller(cableIdle = false)
+            pairer.onConfirm = { act(c) }
+            c.pairFromQr(validQr())
+            assertNull(c.state.value.paired); assertFalse(c.state.value.enabled); assertFalse(mode.enabled)
+            assertEquals(WifiPairingUi.Idle, c.state.value.pairing); assertEquals(WifiConnectionState.NOT_PAIRED, c.state.value.state)
+            assertTrue(identity.hostIds().isEmpty()); assertTrue(host.starts.isEmpty())
+        }
+        val c = controller(cableIdle = false)
+        pairer.onConfirm = { c.setEnabled(false) }
+        c.pairFromQr(validQr())
+        assertEquals(WifiPairingUi.Done, c.state.value.pairing); assertNotNull(c.state.value.paired)
+        assertFalse("switched off stays off", c.state.value.enabled); assertFalse(mode.enabled)
+        assertEquals(WifiConnectionState.OFF, c.state.value.state)
     }
 
     @Test fun unpluggingChangesToWifiAndPluggingBackReturnsToTheCableByItself() {
@@ -285,6 +309,8 @@ class WifiControllerTest {
     @Test fun pairingWithTheCableInUseMakesOneConnectionForThePcAndLeavesTheCableAlone() {
         pairer.confirmFailures = 1
         val c = controller(cableIdle = false); c.pairFromQr(validQr())
+        assertTrue("it waits before trying again", c.state.value.pairing is WifiPairingUi.Working)
+        awaitPairing(c)
         assertEquals(2, pairer.confirms)
         assertEquals(WifiPairingUi.Done, c.state.value.pairing); assertEquals(WifiConnectionState.STANDBY, c.state.value.state)
         assertTrue(c.state.value.enabled); assertTrue(host.starts.isEmpty())
@@ -293,6 +319,7 @@ class WifiControllerTest {
     @Test fun aPairingThePcWouldForgetIsNotKeptHereEither() {
         pairer.confirmFailures = Int.MAX_VALUE
         val c = controller(cableIdle = false); c.pairFromQr(validQr())
+        awaitPairing(c)
         assertEquals(WifiPairingUi.Failed(PairingFailureReason.UNREACHABLE), c.state.value.pairing)
         assertTrue(identity.hostIds().isEmpty()); assertNull(c.state.value.paired); assertFalse(c.state.value.enabled); assertFalse(mode.enabled)
     }

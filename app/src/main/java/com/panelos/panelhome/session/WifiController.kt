@@ -20,10 +20,12 @@ import com.panelos.panelhome.data.wifi.WifiPairingOffer
 import com.panelos.panelhome.data.wifi.WifiTypedCode
 import com.panelos.panelhome.data.wifi.WifiTypedCodeFields
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -132,6 +134,10 @@ internal class WifiController(
     private val carrier = Any()
     private var cableIdle = false
     private var running = false
+    /** Cancelling, forgetting or a new pairing changes it: an older pairing that still runs may no longer record its result. */
+    private var pairingAttempt = 0
+    /** The user turned Wi-Fi off while a pairing was running: the pairing is kept, the switch stays off. */
+    private var stayOff = false
     private val _state = MutableStateFlow(initialState())
     val state: StateFlow<WifiUiState> = _state.asStateFlow()
 
@@ -212,15 +218,18 @@ internal class WifiController(
     fun setEnabled(enabled: Boolean) {
         val current = host
         if (enabled && (current == null || apiLevel < 28)) return
-        writeMode(enabled)
-        _state.update {
-            it.copy(enabled = enabled, failure = null, state = when {
-                enabled -> WifiConnectionState.STANDBY
-                current == null -> WifiConnectionState.NOT_PAIRED
-                else -> WifiConnectionState.OFF
-            })
+        synchronized(carrier) {
+            stayOff = !enabled
+            writeMode(enabled)
+            _state.update {
+                it.copy(enabled = enabled, failure = null, state = when {
+                    enabled -> WifiConnectionState.STANDBY
+                    current == null -> WifiConnectionState.NOT_PAIRED
+                    else -> WifiConnectionState.OFF
+                })
+            }
+            reconcile()
         }
-        reconcile()
         sessionHost.reselectCable()
     }
 
@@ -254,6 +263,7 @@ internal class WifiController(
 
     private fun runPairing(block: (progress: (PairingProgress) -> Unit) -> WifiPairedHost) {
         _state.update { it.copy(pairing = WifiPairingUi.Working(PairingStage.CONNECTING, null)) }
+        val attempt = synchronized(carrier) { stayOff = false; ++pairingAttempt }
         pairingJob = scope.launch(io) {
             try {
                 forgetJob?.join()
@@ -261,12 +271,21 @@ internal class WifiController(
                 synchronized(carrier) { if (running) { running = false; sessionHost.stopWifi() } }
                 val paired = block { progress -> _state.update { it.copy(pairing = WifiPairingUi.Working(progress.stage, progress.fingerprint)) } }
                 // The PC accepts the first connection for only 60 s: connect right now, even when the cable keeps the panel.
-                if (!synchronized(carrier) { cableIdle }) confirm(paired)
-                host = paired
-                writeMode(true)
-                _state.update { it.copy(enabled = true, paired = paired.summary(), state = WifiConnectionState.STANDBY, failure = null, pairing = WifiPairingUi.Done) }
-                reconcile(restart = true)
+                if (!synchronized(carrier) { cableIdle }) confirm(paired, attempt)
+                val recorded = synchronized(carrier) {
+                    if (attempt != pairingAttempt) return@synchronized false
+                    val on = !stayOff
+                    host = paired
+                    writeMode(on)
+                    _state.update { it.copy(enabled = on, paired = paired.summary(), failure = null, pairing = WifiPairingUi.Done,
+                        state = if (on) WifiConnectionState.STANDBY else WifiConnectionState.OFF) }
+                    reconcile(restart = true)
+                    true
+                }
+                if (!recorded) abandon(paired)
                 sessionHost.reselectCable()
+            } catch (error: CancellationException) {
+                throw error // the Service is ending: nothing may start from here
             } catch (error: WifiPairingException) {
                 host = loadHost()
                 restoreAfterFailedPairing()
@@ -282,16 +301,26 @@ internal class WifiController(
     }
 
     /** A pairing the PC will not keep (the first connection never happened) is not kept here either. */
-    private fun confirm(paired: WifiPairedHost) {
-        repeat(CONFIRM_ATTEMPTS) { attempt ->
+    private suspend fun confirm(paired: WifiPairedHost, attempt: Int) {
+        var failure: Exception? = null
+        for (wait in CONFIRM_WAITS_MS) {
+            // The PC limits how fast one address may connect, so trying again at once would only use up that allowance.
+            delay(wait)
+            if (synchronized(carrier) { attempt != pairingAttempt }) abandon(paired)
             try { return pairer.confirm(paired) } catch (error: Exception) {
                 log("First Wi-Fi connection failed: ${(error as? WifiConnectException)?.failure ?: error::class.java.simpleName}")
-                if (attempt == CONFIRM_ATTEMPTS - 1) {
-                    runCatching { identity.forget(paired.hostId) }
-                    throw WifiPairingException(PairingFailureReason.UNREACHABLE, error)
-                }
+                failure = error
             }
         }
+        runCatching { identity.forget(paired.hostId) }
+        throw WifiPairingException(PairingFailureReason.UNREACHABLE, failure)
+    }
+
+    /** The user cancelled or forgot the PC after it had approved: what this pairing wrote is removed again. */
+    private suspend fun abandon(paired: WifiPairedHost): Nothing {
+        synchronized(carrier) { forgetJob }?.join()
+        runCatching { identity.forget(paired.hostId) }
+        throw WifiPairingException(PairingFailureReason.CANCELLED)
     }
 
     /** A failed pairing leaves the previous pairing (if it survived) and the user's choice as they were. */
@@ -303,30 +332,35 @@ internal class WifiController(
         reconcile(restart = true)
     }
 
-    fun cancelPairing() { pairer.cancel() }
+    fun cancelPairing() {
+        synchronized(carrier) { pairingAttempt++ }
+        pairer.cancel()
+    }
 
     /** Closing the pairing screen mid-wait abandons the request instead of leaving a half-finished pairing. */
-    fun cancelPairingIfWorking() { if (_state.value.pairing is WifiPairingUi.Working) pairer.cancel() }
+    fun cancelPairingIfWorking() { if (_state.value.pairing is WifiPairingUi.Working) cancelPairing() }
 
     fun dismissPairingResult() { _state.update { if (it.pairing is WifiPairingUi.Working) it else it.copy(pairing = WifiPairingUi.Idle) } }
 
     /** "Esquecer este PC": local only. It does not tell the PC; revoking there is a separate act on the Control Center. */
     fun forget() {
-        pairer.cancel()
-        val current = host
-        host = null
-        writeMode(false)
-        _state.value = initialState()
-        reconcile()
-        sessionHost.reselectCable()
-        // The Keystore is touched off the main thread; a new pairing waits for this to finish so it is not wiped by it.
-        forgetJob = scope.launch(io) {
-            current?.let { runCatching { identity.forget(it.hostId) } }
-            runCatching { identity.hostIds().forEach { runCatching { identity.forget(it) } } }
+        cancelPairing()
+        synchronized(carrier) {
+            val current = host
+            host = null
+            writeMode(false)
+            _state.value = initialState()
+            reconcile()
+            // The Keystore is touched off the main thread; a new pairing waits for this to finish so it is not wiped by it.
+            forgetJob = scope.launch(io) {
+                current?.let { runCatching { identity.forget(it.hostId) } }
+                runCatching { identity.hostIds().forEach { runCatching { identity.forget(it) } } }
+            }
         }
+        sessionHost.reselectCable()
     }
 
     private companion object {
-        const val CONFIRM_ATTEMPTS = 3
+        val CONFIRM_WAITS_MS = longArrayOf(0, 1_000, 3_000, 6_000)
     }
 }

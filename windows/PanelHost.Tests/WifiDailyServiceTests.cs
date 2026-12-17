@@ -38,6 +38,7 @@ public sealed class WifiDailyServiceTests
         public volatile bool Firewall = true, NetworkValid = true;
         public volatile string? NetworkBlocked;
         public int Firewalls;
+        public TimeSpan RenewalMargin = TimeSpan.FromDays(60);
         public WifiDailyService Service = null!;
         private readonly string _pipe = "PanelOS.Wifi.Daily.Test." + Guid.NewGuid().ToString("N");
         private readonly CngKey _key;
@@ -64,6 +65,11 @@ public sealed class WifiDailyServiceTests
             Start();
         }
 
+        public string? ServerCertificate()
+        {
+            try { return Fixture.Store.Load().ServerDer; } catch (IOException) { return null; }
+        }
+
         private static int FreePort()
         {
             using var probe = new TcpListener(IPAddress.Loopback, 0);
@@ -86,10 +92,15 @@ public sealed class WifiDailyServiceTests
                     SessionPort = Endpoint.Port,
                     PairPort = FreePort(),
                     CheckInterval = TimeSpan.FromMilliseconds(50),
+                    RenewalMargin = RenewalMargin,
+                    RenewalCheck = TimeSpan.FromMilliseconds(1500),
                     PipeName = _pipe,
                 });
             _run = Service.RunAsync(_stop.Token);
         }
+
+        // Windows refuses to replace a file that somebody else has open: a disk that cannot write.
+        public FileStream Block(string file) => new(Path.Combine(Fixture.Directory, file), FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
 
         private Task ServePanelAsync(IPanelConnection connection, CancellationToken token) =>
             new PanelClientSession(new FakeTelemetryService(), new FakeMediaService(), new FakeVolumeService(),
@@ -307,6 +318,107 @@ public sealed class WifiDailyServiceTests
         try { for (var i = 0; i < 5000; i++) await tablet.Json.WriteAsync(new PingMessage(), CancellationToken.None); }
         catch (Exception error) when (error is IOException or ObjectDisposedException or OperationCanceledException) { }
         await AssertClosedAsync(tablet);
+    }
+
+    [TestMethod]
+    public void A_wifi_session_never_registers_over_the_cable_and_the_cable_always_replaces_it()
+    {
+        using var state = new PanelHostRuntimeState(transport: TabletTransports.Usb);
+        var wifi = state.ControlConnected(1, [], TabletTransports.Wifi);
+        Assert.AreNotEqual(0, wifi);
+        var cable = state.ControlConnected(1, ["desktop"]);
+        Assert.AreNotEqual(0, cable);
+        state.ControlDisconnected(wifi);
+        Assert.AreEqual(0, state.ControlConnected(1, [], TabletTransports.Wifi));
+        Assert.AreEqual((true, TabletTransports.Usb, cable), (state.Snapshot.Tablet.ControlConnected, state.Snapshot.Tablet.Transport,
+            state.Snapshot.Tablet.ControlSessionGeneration));
+        state.ControlDisconnected(cable);
+        Assert.AreNotEqual(0, state.ControlConnected(1, [], TabletTransports.Wifi));
+    }
+
+    [TestMethod]
+    public async Task Off_that_cannot_be_stored_closes_the_port_says_so_and_is_stored_later()
+    {
+        await using var rig = new Rig();
+        await rig.UntilAsync(status => status.Running);
+        using (rig.Block("daily.json"))
+        {
+            var answer = await rig.SendAsync(WifiAdminProtocol.Disable);
+            Assert.AreEqual((true, false, WifiAdminProtocol.OffNotSaved), (answer.Ok, answer.Status!.Enabled!.Value, answer.Status.BlockedReason));
+            Assert.IsFalse(Accepts(rig.Endpoint), "Off closes the port before it answers.");
+            Assert.IsTrue(rig.Settings.Load());
+        }
+        await rig.UntilAsync(status => status is { Enabled: false, BlockedReason: null });
+        Assert.IsFalse(rig.Settings.Load());
+    }
+
+    [TestMethod]
+    public async Task Devices_are_listed_and_removed_while_the_wifi_is_off()
+    {
+        await using var rig = new Rig(enabled: false);
+        Assert.AreEqual("Active", (await rig.UntilAsync(_ => true)).Devices.Single().State);
+        Assert.AreEqual(WifiAdminProtocol.ErrorUnknownDevice, (await rig.SendAsync(WifiAdminProtocol.Revoke, new string('A', 64))).Error);
+        var answer = await rig.SendAsync(WifiAdminProtocol.Revoke, rig.KeyId);
+        Assert.AreEqual((true, "Revoked"), (answer.Ok, answer.Status!.Devices.Single().State));
+        Assert.IsFalse(Accepts(rig.Endpoint));
+        await rig.SendAsync(WifiAdminProtocol.Enable);
+        Assert.AreEqual("Revoked", (await rig.UntilAsync(status => status.Running)).Devices.Single().State);
+        Assert.IsTrue((await WifiBenchClientRunner.RevokedOrUnknownAsync(rig.Offer, rig.Endpoint, rig.Device, CancellationToken.None)).Passed);
+    }
+
+    [TestMethod]
+    public async Task Storage_that_fails_closes_the_port_and_the_service_comes_back_with_the_removal_done()
+    {
+        await using var rig = new Rig();
+        await rig.UntilAsync(status => status.Running);
+        using (rig.Block("identity.dpapi"))
+        {
+            Assert.IsFalse((await rig.SendAsync(WifiAdminProtocol.Revoke, rig.KeyId)).Ok);
+            await rig.UntilAsync(status => status is { Running: false, BlockedReason: WifiAdminProtocol.BlockedFailed });
+            Assert.IsFalse(Accepts(rig.Endpoint));
+        }
+        Assert.AreEqual("Revoked", (await rig.UntilAsync(status => status.Running)).Devices.Single().State);
+    }
+
+    [TestMethod]
+    public async Task Running_service_renews_its_certificate_without_a_restart()
+    {
+        await using var rig = new Rig(enabled: false) { RenewalMargin = TimeSpan.FromDays(400) };
+        await rig.StopAsync();
+        rig.Start();
+        await rig.SendAsync(WifiAdminProtocol.Enable);
+        await rig.UntilAsync(status => status.Running);
+        var first = rig.ServerCertificate();
+        var deadline = DateTime.UtcNow + Patience;
+        while (rig.ServerCertificate() is var now && (now is null || now == first) && DateTime.UtcNow < deadline) await Task.Delay(50);
+        Assert.AreNotEqual(first, rig.ServerCertificate());
+        await rig.UntilAsync(status => status.Running);
+    }
+
+    [TestMethod]
+    public void Expired_server_certificate_is_renewed_and_an_expired_root_is_not_accepted()
+    {
+        using var fixture = new WifiCoreTests.IdentityFixture();
+        using var rootKey = new ECDsaCng(CngKey.Open(fixture.State.RootKey));
+        using var serverKey = new ECDsaCng(CngKey.Open(fixture.State.ServerKey));
+        void Age(int days)
+        {
+            var then = DateTimeOffset.UtcNow.AddDays(-days);
+            using var root = WifiCertificates.CreateRoot(rootKey, then);
+            using var server = WifiCertificates.Issue(root, serverKey.ExportSubjectPublicKeyInfo(), true, then);
+            fixture.Store.Save(fixture.State with { RootDer = Convert.ToBase64String(root.RawData), ServerDer = Convert.ToBase64String(server.RawData) });
+        }
+
+        Age(400);
+        Assert.ThrowsException<CryptographicException>(() => fixture.Store.Load());
+        File.WriteAllText(Path.Combine(fixture.Directory, "authorization.pending"), "owner-v2");
+        Assert.AreEqual(WifiRecoveryScope.None, fixture.Store.RecoverAuthorizationLocally().Scope);
+        using var renewed = new X509Certificate2(Convert.FromBase64String(fixture.Store.LoadRenewed(DateTimeOffset.UtcNow).ServerDer));
+        Assert.IsTrue(renewed.NotAfter > DateTime.Now.AddDays(300));
+        fixture.Store.Load();
+
+        Age(366 * 5 + 2);
+        Assert.ThrowsException<CryptographicException>(() => fixture.Store.LoadRenewed(DateTimeOffset.UtcNow));
     }
 
     [TestMethod]

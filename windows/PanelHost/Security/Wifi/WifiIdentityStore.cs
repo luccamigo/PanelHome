@@ -99,7 +99,14 @@ internal sealed class WifiIdentityStore
 
     public bool Exists => File.Exists(StatePath);
 
-    public WifiIdentity Load()
+    // For the operator's list while nobody owns the store.
+    public IReadOnlyList<WifiPeer> LoadPeers() => Load(allowExpiredServer: true).Peers;
+
+    public WifiIdentity Load() => Load(allowExpiredServer: false);
+
+    // Only to renew, to recover and to list: an expired server certificate is then judged at a time inside its own
+    // validity. The root must be valid today, and every other check stays the same.
+    private WifiIdentity Load(bool allowExpiredServer)
     {
         if (new FileInfo(StatePath).Length > 65536) throw new InvalidDataException("WiFi state is too large.");
         var clear = WifiDpapi.Transform(File.ReadAllBytes(StatePath), protect: false);
@@ -113,7 +120,10 @@ internal sealed class WifiIdentityStore
                 throw new InvalidDataException("Unsupported WiFi state.");
             using var root = OpenCertificate(state.RootDer, state.RootKey);
             using var server = OpenCertificate(state.ServerDer, state.ServerKey);
-            if (!WifiCertificates.Validate(server, root, WifiCertificates.HostId(root), true))
+            var hostId = WifiCertificates.HostId(root);
+            var expires = server.NotAfter.ToUniversalTime();
+            DateTime? judgedAt = allowExpiredServer && expires <= DateTime.UtcNow ? expires.AddMinutes(-1) : null;
+            if (!WifiCertificates.ValidateRoot(root, hostId) || !WifiCertificates.Validate(server, root, hostId, true, judgedAt))
                 throw new CryptographicException("WiFi identity mismatch.");
             return state;
         }
@@ -183,7 +193,7 @@ internal sealed class WifiIdentityStore
     // to them. Only the owner of the store calls this, before opening the registry.
     public WifiIdentity LoadRenewed(DateTimeOffset now, TimeSpan? margin = null)
     {
-        var state = Load();
+        var state = Load(allowExpiredServer: true);
         using var server = OpenCertificate(state.ServerDer, state.ServerKey);
         if (server.NotAfter.ToUniversalTime() > now.UtcDateTime.Add(margin ?? TimeSpan.FromDays(60))) return state;
         using var root = OpenCertificate(state.RootDer, state.RootKey);
@@ -224,7 +234,7 @@ internal sealed class WifiIdentityStore
         WifiRecoveryPlan plan;
         using (var guard = new FileStream(GuardPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
         {
-            var state = Load();
+            var state = Load(allowExpiredServer: true);
             plan = Plan(state, ReadMarker(guard));
             var recovered = state with { Peers = state.Peers.Select(peer =>
                 plan.Scope == WifiRecoveryScope.AllPeers || plan.Scope == WifiRecoveryScope.OnePeer && peer.KeyId == plan.KeyId

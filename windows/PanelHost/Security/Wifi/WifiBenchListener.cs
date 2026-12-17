@@ -84,10 +84,10 @@ internal static class WifiBenchListener
                 var client = await listener.AcceptTcpClientAsync(token).ConfigureAwait(false);
                 if (client.Client.RemoteEndPoint is not IPEndPoint remote || !allowsSource(remote.Address))
                 { client.Dispose(); counters.Increment(WifiBenchEvent.OriginRefused); continue; }
-                var lease = admission.TryEnter();
+                var lease = admission.TryEnter(remote.Address);
                 if (lease is null) { client.Dispose(); counters.Increment(WifiBenchEvent.AdmissionRefused); continue; }
                 workers.RemoveAll(worker => worker.IsCompleted);
-                // Four workers total, including authenticated sessions: stronger than the handshake limit.
+                // The lease lasts as long as the worker, so the limits also count authenticated sessions.
                 workers.Add(ServeAsync(client, lease, server, root, registry, counters, activated, token, dispatcher));
             }
         }

@@ -46,21 +46,36 @@ public sealed class WifiBenchTests
     }
 
     [TestMethod]
-    public void Shared_admission_has_no_queue_four_workers_burst_four_and_twelve_per_rolling_minute()
+    public void Admission_per_source_has_no_queue_four_workers_burst_four_and_twelve_per_rolling_minute()
     {
         var clock = new WifiSecurityRegressionTests.Clock(); var admission = new WifiHandshakeAdmission(clock);
-        var leases = Enumerable.Range(0, 4).Select(_ => admission.TryEnter()!).ToArray();
+        var leases = Enumerable.Range(0, 4).Select(_ => admission.TryEnter(IPAddress.Loopback)!).ToArray();
         Assert.IsTrue(leases.All(lease => lease is not null));
         clock.Seconds = 5;
-        Assert.IsNull(admission.TryEnter(), "Four concurrent workers is a hard cap even after refill.");
+        Assert.IsNull(admission.TryEnter(IPAddress.Loopback), "Four concurrent workers is a hard cap even after refill.");
         foreach (var lease in leases) { lease.Dispose(); lease.Dispose(); }
         for (var second = 5; second <= 40; second += 5)
-        { clock.Seconds = second; using var lease = admission.TryEnter(); Assert.IsNotNull(lease); }
-        clock.Seconds = 55; Assert.IsNull(admission.TryEnter(), "Only twelve in the rolling minute.");
+        { clock.Seconds = second; using var lease = admission.TryEnter(IPAddress.Loopback); Assert.IsNotNull(lease); }
+        clock.Seconds = 55; Assert.IsNull(admission.TryEnter(IPAddress.Loopback), "Only twelve in the rolling minute.");
         clock.Seconds = 60;
-        for (var i = 0; i < 4; i++) { using var lease = admission.TryEnter(); Assert.IsNotNull(lease); }
-        Assert.IsNull(admission.TryEnter(), "Burst is still four after idle/refill.");
-        clock.Seconds = 61; Assert.IsNull(admission.TryEnter());
+        for (var i = 0; i < 4; i++) { using var lease = admission.TryEnter(IPAddress.Loopback); Assert.IsNotNull(lease); }
+        Assert.IsNull(admission.TryEnter(IPAddress.Loopback), "Burst is still four after idle/refill.");
+        clock.Seconds = 61; Assert.IsNull(admission.TryEnter(IPAddress.Loopback));
+    }
+
+    [TestMethod]
+    public void One_noisy_source_leaves_the_others_their_quota_and_the_totals_stay_bounded()
+    {
+        static IPAddress Source(int last) => new([192, 168, 1, (byte)last]);
+        var clock = new WifiSecurityRegressionTests.Clock(); var admission = new WifiHandshakeAdmission(clock);
+        while (admission.TryEnter(Source(66)) is not null) { }
+        using (var tablet = admission.TryEnter(Source(2))) Assert.IsNotNull(tablet, "Another device must not lock the tablet out.");
+
+        var held = 4;
+        for (var last = 100; last < 200; last++) if (admission.TryEnter(Source(last)) is not null) held++;
+        Assert.AreEqual(16, held, "Many sources together are bounded too.");
+        clock.Seconds = 120;
+        Assert.IsNull(admission.TryEnter(Source(2)), "Held connections still count after a minute.");
     }
 
     [TestMethod]

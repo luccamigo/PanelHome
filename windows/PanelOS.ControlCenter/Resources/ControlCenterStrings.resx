@@ -664,5 +664,6 @@
   <data name="WifiBlockedUnsupported" xml:space="preserve"><value>Esta versão do Windows não tem a segurança que o Wi-Fi do tablet exige.</value></data>
   <data name="WifiBlockedPortBusy" xml:space="preserve"><value>Outro programa está usando as portas 40001 ou 40002. O PanelOS tenta de novo sozinho.</value></data>
   <data name="WifiBlockedFailed" xml:space="preserve"><value>O Wi-Fi não conseguiu ligar. O PanelOS tenta de novo sozinho; os detalhes estão em Diagnóstico.</value></data>
+  <data name="WifiOffNotSaved" xml:space="preserve"><value>O Wi-Fi está desligado agora, mas a escolha não foi salva e ele pode voltar ao reiniciar o PC. O PanelOS tenta salvar de novo sozinho.</value></data>
   <data name="WifiDevicesNoticeDaily" xml:space="preserve"><value>Cada aparelho continua pareado até você revogar. Por segurança, o pareamento vence depois de um ano e precisa ser refeito.</value></data>
 </root>
