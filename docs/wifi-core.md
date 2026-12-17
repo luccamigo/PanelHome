@@ -4,7 +4,8 @@ Este incremento implementa e testa primitivas do perfil `wifi-v1` definido em
 o documento interno de segurança Wi-Fi (não publicado). Não é um produto Wi-Fi utilizável:
 o listener de sessão de bancada agora tem opt-in explícito, mas não foi executado.
 Não há descoberta, firewall automático, tela, câmera, troca automática de carrier
-ou pareamento de rede. O cabo continua sendo o caminho do produto. Ver
+ou pareamento de rede neste núcleo. O uso diário construído sobre ele está em
+[wifi-daily.md](wifi-daily.md). Ver
 [roteiro de bancada](wifi-bench.md); revisão de segurança e autorização da janela
 precedem qualquer primeira execução.
 
@@ -208,6 +209,9 @@ O pareamento `PanelOSPair/1`, a página Wi-Fi do Control Center, o cliente Andro
 e o roteiro da primeira janela com o tablet estão em [wifi-tablet.md](wifi-tablet.md). Continuam valendo os gates abaixo.
 
 ## Gates que permanecem fechados
+
+Esta lista é do núcleo e da bancada. O que o uso diário resolve, e o que falta comprovar nele, está em
+[wifi-daily.md](wifi-daily.md).
 
 O listener de sessão `--wifi-bench` é código não executado, desligado por padrão.
 Ver [condições e limitações de bancada](wifi-bench.md). Para o produto: integrar UI,

@@ -29,10 +29,12 @@ class WifiPresentationTest {
         }
     }
 
-    @Test fun theCarrierRowNamesWifiOnlyWhileTheWifiLinkIsUp() {
+    @Test fun theCarrierRowNamesWifiOnlyWhileThePanelDependsOnIt() {
         assertNotEquals(WifiPresentation.carrierText(state(true)), WifiPresentation.carrierText(state(false)))
         assertEquals(com.panelos.panelhome.R.string.wifi_carrier_wifi, WifiPresentation.carrierText(state(true)))
         assertEquals(com.panelos.panelhome.R.string.wifi_carrier_cable, WifiPresentation.carrierText(state(false)))
+        assertEquals("allowed, but the cable is in use", com.panelos.panelhome.R.string.wifi_carrier_cable,
+            WifiPresentation.carrierText(state(true).copy(state = WifiConnectionState.STANDBY)))
     }
 
     @Test fun theFingerprintIsShownWholeInEightGroupsOfEight() {

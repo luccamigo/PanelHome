@@ -97,7 +97,7 @@ internal fun SettingsScreen(
                         SettingRow(
                             label = stringResource(R.string.settings_transport),
                             value = stringResource(
-                                if (wifi?.state?.usingWifi == true) R.string.wifi_carrier_wifi else R.string.settings_transport_value,
+                                if (wifi?.state?.wifiIsCarrier == true) R.string.wifi_carrier_wifi else R.string.settings_transport_value,
                             ),
                         )
                         Separator()

@@ -104,7 +104,7 @@
     <string name="audio_inputs">Entrada</string>
     <string name="audio_no_devices">Nenhum dispositivo ligado.</string>
     <string name="audio_no_apps">Nenhum programa usando som agora.</string>
-    <string name="audio_no_microphone">Nenhum microfone ligado ao PC.</string>
+    <string name="audio_no_microphone">Nenhum microfone disponível. Ele só aparece com o cabo USB ligado.</string>
     <string name="audio_waiting">Lendo o áudio do PC…</string>
     <string name="audio_unavailable">O PC não conseguiu ler o áudio do Windows.</string>
     <string name="audio_disconnected">Aparece quando o PC conectar.</string>
@@ -169,7 +169,7 @@
     <string name="desktop_size_fallback">Usando %1$d × %2$d, diferente do tamanho desta tela.</string>
     <string name="desktop_stopping">Encerrando Desktop…</string>
     <string name="desktop_error">Não foi possível controlar o Desktop.</string>
-    <string name="desktop_error_unsupported">O PanelHost conectado não oferece o modo Desktop.</string>
+    <string name="desktop_error_unsupported">O modo Desktop só funciona pelo cabo USB, com um PanelHost que o ofereça.</string>
     <string name="desktop_error_connection_lost">A conexão com o computador foi perdida.</string>
     <string name="desktop_error_start_failed">Não foi possível iniciar o Desktop.</string>
     <string name="desktop_error_stop_failed">Não foi possível encerrar o Desktop.</string>
@@ -216,12 +216,13 @@
     <string name="wifi_carrier_label">Caminho em uso</string>
     <string name="wifi_carrier_wifi">Wi-Fi</string>
     <string name="wifi_carrier_cable">Cabo USB</string>
-    <string name="wifi_switch_label">Usar Wi-Fi</string>
-    <string name="wifi_switch_summary_paired">Conecta ao PC pareado pela rede local, com criptografia. Ao desligar, o cabo volta a ser usado.</string>
+    <string name="wifi_switch_label">Usar Wi-Fi sem o cabo</string>
+    <string name="wifi_switch_summary_paired">Quando o cabo sai, o painel continua pela rede de casa, com criptografia. Com o cabo ligado, ele vem sempre primeiro.</string>
     <string name="wifi_switch_summary_unpaired">Pareie com um PC para usar. Enquanto isso, o cabo continua sendo o caminho.</string>
-    <string name="wifi_state_off">Desligado (usando o cabo)</string>
+    <string name="wifi_state_off">Desligado (só o cabo)</string>
     <string name="wifi_state_not_paired">Nenhum PC pareado</string>
     <string name="wifi_state_unsupported">Indisponível neste Android</string>
+    <string name="wifi_state_standby">Pronto para quando o cabo sair</string>
     <string name="wifi_state_connecting">Conectando ao PC…</string>
     <string name="wifi_state_connected">Conectado</string>
     <string name="wifi_state_retrying">Reconectando…</string>
@@ -229,7 +230,7 @@
     <string name="wifi_failure_unsupported">O Wi-Fi seguro precisa do Android 9 ou mais novo. O cabo USB continua funcionando.</string>
     <string name="wifi_failure_permission">Falta a permissão de rede local. Toque em Permitir.</string>
     <string name="wifi_failure_not_paired">Nenhum PC pareado. Toque em Parear com um PC.</string>
-    <string name="wifi_failure_unreachable">Não achei o PC. Ele está ligado, na mesma rede e com a janela Wi-Fi aberta?</string>
+    <string name="wifi_failure_unreachable">Não achei o PC. Confira se ele está ligado, na mesma rede e com o Wi-Fi ligado no Control Center. Se o endereço do PC mudou, pareie de novo.</string>
     <string name="wifi_failure_timeout">O PC demorou para responder. Tente de novo.</string>
     <string name="wifi_failure_identity">Este não parece ser o PC pareado: a identidade não confere. Não vou conectar. Se você trocou de PC, esqueça este e pareie de novo.</string>
     <string name="wifi_failure_refused">O PC recusou este tablet. Ele pode ter sido revogado no Control Center. Toque em Parear com um PC.</string>
@@ -261,7 +262,7 @@
     <string name="wifi_pair_stage_waiting">Aprove no PC</string>
     <string name="wifi_pair_stage_installing">Concluindo o pareamento…</string>
     <string name="wifi_pair_fingerprint">Impressão digital deste tablet</string>
-    <string name="wifi_pair_done">Pareado. Conectando por Wi-Fi…</string>
+    <string name="wifi_pair_done">Pareado. Sem o cabo, o painel usa o Wi-Fi.</string>
     <string name="wifi_pair_cancel">Cancelar</string>
     <string name="wifi_pair_close">Fechar</string>
     <string name="wifi_pair_failed_unsupported">Este Android é anterior ao 10 e não tem o Wi-Fi seguro. O cabo USB continua funcionando.</string>

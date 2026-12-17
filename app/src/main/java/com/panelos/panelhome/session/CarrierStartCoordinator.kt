@@ -4,18 +4,16 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 /**
- * Decides, once per Service start, whether Wi-Fi or the cable owns the carrier, without ever blocking the main thread on
- * the Keystore and without letting a Wi-Fi problem take the cable down: if restoring Wi-Fi fails or throws, the cable path
- * runs exactly as it did before Wi-Fi existed. Start requests that arrive while the restore is still running are kept and
- * handled, in order, after it.
+ * Reads, once per Service start, whether Wi-Fi is allowed before the cable is selected, without ever blocking the main
+ * thread on the Keystore and without letting a Wi-Fi problem take the cable down: if that fails or throws, the cable path
+ * runs exactly as it did before Wi-Fi existed. Start requests that arrive in the meantime are kept and handled, in order,
+ * after it.
  */
 internal class CarrierStartCoordinator<R>(
     private val scope: CoroutineScope,
-    /** Null when Wi-Fi is unavailable (no Keystore). Returns true when the user's Wi-Fi choice took over the carrier. */
-    private val restoreWifi: (suspend () -> Boolean)?,
-    private val wifiOwnsCarrier: () -> Boolean,
-    private val onWifiTookOver: () -> Unit,
-    /** The cable/ADB selection. */
+    /** Null when Wi-Fi is unavailable (no Keystore). */
+    private val restoreWifi: (suspend () -> Unit)?,
+    /** The cable/ADB selection. It always runs: Wi-Fi only starts when the cable then reports that it is idle. */
     private val selectCable: (R) -> Unit,
     /** Anything every start does regardless of the carrier. */
     private val afterStart: (R) -> Unit,
@@ -24,9 +22,7 @@ internal class CarrierStartCoordinator<R>(
     private var restored = false
     private val waiting = ArrayList<R>()
 
-    /** True from the first start until Wi-Fi has been restored: a cable attach in this window must not start a cable session. */
-    var restoring = false
-        private set
+    private var restoring = false
 
     fun start(request: R) {
         if (restoring) { waiting += request; return }
@@ -35,18 +31,17 @@ internal class CarrierStartCoordinator<R>(
         restoring = true
         waiting += request
         scope.launch {
-            val tookOver = try { restoreWifi?.invoke() == true } catch (error: Exception) {
-                log("Wi-Fi restore failed, using the cable: ${error::class.java.simpleName}"); false
+            try { restoreWifi?.invoke() } catch (error: Exception) {
+                log("Wi-Fi restore failed, using the cable: ${error::class.java.simpleName}")
             }
             restoring = false
-            if (tookOver) onWifiTookOver()
             val pending = waiting.toList(); waiting.clear()
             pending.forEach(::handle)
         }
     }
 
     private fun handle(request: R) {
-        if (!wifiOwnsCarrier()) selectCable(request)
+        selectCable(request)
         afterStart(request)
     }
 }

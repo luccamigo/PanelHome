@@ -2,6 +2,9 @@ package com.panelos.panelhome.session
 
 import android.annotation.SuppressLint
 import android.os.Build
+import com.panelos.panelhome.data.transport.TlsWifiSessionOpener
+import com.panelos.panelhome.data.transport.TransportMetrics
+import com.panelos.panelhome.data.transport.WifiConnectException
 import com.panelos.panelhome.data.transport.WifiFailure
 import com.panelos.panelhome.data.transport.WifiTransportListener
 import com.panelos.panelhome.data.wifi.InvalidPairingCode
@@ -28,7 +31,12 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-internal enum class WifiConnectionState { OFF, NOT_PAIRED, UNSUPPORTED, CONNECTING, CONNECTED, RETRYING, PAUSED }
+internal enum class WifiConnectionState {
+    OFF, NOT_PAIRED, UNSUPPORTED,
+    /** Switched on, and not used while the cable carries the session. */
+    STANDBY,
+    CONNECTING, CONNECTED, RETRYING, PAUSED,
+}
 
 internal data class WifiPairedSummary(val hostIdHex: String, val pairedAtMillis: Long)
 
@@ -45,8 +53,8 @@ internal sealed interface WifiPairingUi {
 }
 
 /**
- * Everything the settings and pairing screens need to say about Wi-Fi. [enabled] is the user's choice of carrier and it
- * is off until they pair; the cable is untouched while it is off.
+ * Everything the settings and pairing screens need to say about Wi-Fi. [enabled] is the user's permission to use Wi-Fi
+ * while the cable is out. It is off until they pair; the cable is untouched while it is off and always wins while it is on.
  */
 internal data class WifiUiState(
     val supported: Boolean,
@@ -58,22 +66,27 @@ internal data class WifiUiState(
 ) {
     /** The carrier the panel is using right now. */
     val usingWifi: Boolean get() = state == WifiConnectionState.CONNECTED
+    /** Wi-Fi is what the panel depends on right now, connected or not. */
+    val wifiIsCarrier: Boolean get() = enabled && state != WifiConnectionState.STANDBY
 }
 
 internal interface WifiPairer {
     fun pairWithOffer(offer: WifiPairingOffer, label: String, progress: (PairingProgress) -> Unit): WifiPairedHost
     fun pairWithCode(fields: WifiTypedCodeFields, label: String, progress: (PairingProgress) -> Unit): WifiPairedHost
+    /** One short connection that makes the new pairing definitive on the PC. Used when the cable keeps the session. */
+    fun confirm(host: WifiPairedHost)
     fun cancel()
 }
 
-/** Starts and stops the Wi-Fi session in the Service, and puts the cable carrier back when Wi-Fi stops. */
+/** Starts and stops the Wi-Fi session in the Service. Calls are applied in the order they are made. */
 internal interface WifiSessionHost {
     fun startWifi(host: WifiPairedHost)
-    /** [restoreCable] is false when Wi-Fi is about to be started again right away (retry, replaced pairing). */
-    fun stopWifi(restoreCable: Boolean = true)
+    fun stopWifi()
+    /** The user's permission changed: look again at what carries the panel without Wi-Fi (accessory, waiting, or ADB). */
+    fun reselectCable()
 }
 
-/** One bit that survives a restart: the user chose Wi-Fi. Kept in a no-backup directory. */
+/** One bit that survives a restart: the user allows Wi-Fi. Kept in a no-backup directory. */
 internal interface WifiModeStore {
     var enabled: Boolean
 }
@@ -85,19 +98,21 @@ internal class FileWifiModeStore(private val file: File) : WifiModeStore {
 }
 
 @SuppressLint("NewApi") // every call is behind the apiLevel >= 28 check inside WifiPairingClient
-internal class AndroidWifiPairer(identity: WifiIdentityPort, apiLevel: Int = Build.VERSION.SDK_INT) : WifiPairer {
+internal class AndroidWifiPairer(private val identity: WifiIdentityPort, apiLevel: Int = Build.VERSION.SDK_INT) : WifiPairer {
     private val client = WifiPairingClient(identity, apiLevel)
     override fun pairWithOffer(offer: WifiPairingOffer, label: String, progress: (PairingProgress) -> Unit) =
         client.pairWithOffer(offer, label, progress)
     override fun pairWithCode(fields: WifiTypedCodeFields, label: String, progress: (PairingProgress) -> Unit) =
         client.pairWithCode(fields, label, progress)
+    override fun confirm(host: WifiPairedHost) = TlsWifiSessionOpener(identity).open(host, TransportMetrics()) {}.close()
     override fun cancel() = client.cancel()
 }
 
 /**
  * Owner of the Wi-Fi decision. It pairs (QR or typed code), remembers the single paired PC, starts and stops the Wi-Fi
  * session through the Service, follows what the transport reports, and forgets the PC on request. It never connects to
- * anything it was not paired with, and it never turns Wi-Fi on by itself: only a successful pairing or the user's switch.
+ * anything it was not paired with, and it never allows Wi-Fi by itself: only a successful pairing or the user's switch.
+ * While it is allowed, one rule decides the carrier, in [reconcile]: the cable always wins, Wi-Fi runs only without it.
  */
 internal class WifiController(
     private val scope: CoroutineScope,
@@ -114,14 +129,18 @@ internal class WifiController(
     private var host: WifiPairedHost? = null
     private var pairingJob: Job? = null
     private var forgetJob: Job? = null
+    private val carrier = Any()
+    private var cableIdle = false
+    private var running = false
     private val _state = MutableStateFlow(initialState())
     val state: StateFlow<WifiUiState> = _state.asStateFlow()
 
     val transportListener: WifiTransportListener = object : WifiTransportListener {
-        override fun onConnecting() = _state.update { if (it.enabled) it.copy(state = WifiConnectionState.CONNECTING, failure = null) else it }
-        override fun onConnected() = _state.update { if (it.enabled) it.copy(state = WifiConnectionState.CONNECTED, failure = null) else it }
+        // A report that arrives after the cable took over says nothing about the present.
+        override fun onConnecting() = _state.update { if (it.wifiIsCarrier) it.copy(state = WifiConnectionState.CONNECTING, failure = null) else it }
+        override fun onConnected() = _state.update { if (it.wifiIsCarrier) it.copy(state = WifiConnectionState.CONNECTED, failure = null) else it }
         override fun onFailed(failure: WifiFailure, paused: Boolean) = _state.update {
-            if (!it.enabled) it else it.copy(state = if (paused) WifiConnectionState.PAUSED else WifiConnectionState.RETRYING, failure = failure)
+            if (!it.wifiIsCarrier) it else it.copy(state = if (paused) WifiConnectionState.PAUSED else WifiConnectionState.RETRYING, failure = failure)
         }
         override fun onSessionLost() = _state.update {
             if (it.enabled && it.state == WifiConnectionState.CONNECTED) it.copy(state = WifiConnectionState.RETRYING) else it
@@ -136,24 +155,51 @@ internal class WifiController(
 
     /**
      * Called once by the Service. Loads the paired PC (a missing or corrupt record means "not paired": trust is never
-     * rebuilt from half a record) and, only if the user had chosen Wi-Fi, starts it. Returns whether Wi-Fi took over;
-     * when it did not, the caller runs the cable path exactly as before.
+     * rebuilt from half a record) and whether the user allows Wi-Fi. The session starts only when the cable reports idle.
      */
-    suspend fun restore(): Boolean {
-        if (apiLevel < 28) return false
+    suspend fun restore() {
+        if (apiLevel < 28) return
         // The Keystore and the metadata file are read off the caller's (main) thread.
         host = withContext(io) { loadHost() }
         val wanted = modeStore.enabled && host != null
         if (modeStore.enabled && host == null) writeMode(false)
         _state.value = _state.value.copy(
-            enabled = wanted, paired = host?.summary(), state = if (host == null) WifiConnectionState.NOT_PAIRED else if (wanted) WifiConnectionState.CONNECTING else WifiConnectionState.OFF,
+            enabled = wanted, paired = host?.summary(), state = if (host == null) WifiConnectionState.NOT_PAIRED else if (wanted) WifiConnectionState.STANDBY else WifiConnectionState.OFF,
         )
-        return if (wanted) startIfAllowed() else false
+        reconcile()
     }
 
-    /** The user's carrier choice is one small file; if it cannot be written the session still runs and the next start asks again. */
+    /**
+     * The Service reports whether the cable has anything to offer: idle while it waits for an accessory, not idle from
+     * the moment a cable session exists. This is the whole "unplug and it changes to Wi-Fi, plug and it comes back".
+     */
+    fun onCableIdle(idle: Boolean) {
+        synchronized(carrier) { cableIdle = idle }
+        reconcile()
+    }
+
+    private fun reconcile(restart: Boolean = false): Unit = synchronized(carrier) {
+        val current = host
+        if (running && (restart || !cableIdle || current == null || !_state.value.enabled)) {
+            running = false
+            sessionHost.stopWifi()
+        }
+        if (current == null || !_state.value.enabled) return
+        when {
+            !cableIdle -> _state.update { it.copy(state = WifiConnectionState.STANDBY, failure = null) }
+            running -> Unit
+            !localNetworkGranted() -> _state.update { it.copy(state = WifiConnectionState.PAUSED, failure = WifiFailure.PERMISSION_DENIED) }
+            else -> {
+                running = true
+                _state.update { it.copy(state = WifiConnectionState.CONNECTING, failure = null) }
+                sessionHost.startWifi(current)
+            }
+        }
+    }
+
+    /** The user's choice is one small file; if it cannot be written the session still runs and the next start asks again. */
     private fun writeMode(value: Boolean) {
-        runCatching { modeStore.enabled = value }.onFailure { log("Could not store the carrier choice: ${it::class.java.simpleName}") }
+        runCatching { modeStore.enabled = value }.onFailure { log("Could not store the Wi-Fi choice: ${it::class.java.simpleName}") }
     }
 
     private fun loadHost(): WifiPairedHost? = try {
@@ -162,38 +208,25 @@ internal class WifiController(
 
     private fun WifiPairedHost.summary() = WifiPairedSummary(hostIdHex, pairedAtMillis)
 
-    /** The user's switch. Turning it on needs a paired PC; turning it off gives the carrier back to the cable. */
+    /** The user's switch. Turning it on needs a paired PC; turning it off leaves only the cable. */
     fun setEnabled(enabled: Boolean) {
         val current = host
         if (enabled && (current == null || apiLevel < 28)) return
         writeMode(enabled)
-        if (enabled) {
-            _state.update { it.copy(enabled = true, state = WifiConnectionState.CONNECTING, failure = null) }
-            startIfAllowed()
-        } else {
-            _state.update { it.copy(enabled = false, state = if (current == null) WifiConnectionState.NOT_PAIRED else WifiConnectionState.OFF, failure = null) }
-            sessionHost.stopWifi()
+        _state.update {
+            it.copy(enabled = enabled, failure = null, state = when {
+                enabled -> WifiConnectionState.STANDBY
+                current == null -> WifiConnectionState.NOT_PAIRED
+                else -> WifiConnectionState.OFF
+            })
         }
-    }
-
-    private fun startIfAllowed(): Boolean {
-        val current = host ?: return false
-        if (!localNetworkGranted()) {
-            _state.update { it.copy(state = WifiConnectionState.PAUSED, failure = WifiFailure.PERMISSION_DENIED) }
-            return true // Wi-Fi is the chosen carrier; the cable is not silently substituted while the user fixes the permission
-        }
-        sessionHost.startWifi(current)
-        return true
+        reconcile()
+        sessionHost.reselectCable()
     }
 
     /** After a pause (refused by the PC, permission, identity): try again with a fresh transport. */
     fun retry() {
-        val current = host ?: return
-        if (!_state.value.enabled) return
-        _state.update { it.copy(state = WifiConnectionState.CONNECTING, failure = null) }
-        sessionHost.stopWifi(restoreCable = false)
-        if (localNetworkGranted()) sessionHost.startWifi(current)
-        else _state.update { it.copy(state = WifiConnectionState.PAUSED, failure = WifiFailure.PERMISSION_DENIED) }
+        if (host != null && _state.value.enabled) reconcile(restart = true)
     }
 
     // The offer decoder is only reachable after canStartPairing() has refused every API level below 28.
@@ -225,13 +258,15 @@ internal class WifiController(
             try {
                 forgetJob?.join()
                 // A replaced pairing must not keep a live session to the old identity.
-                if (_state.value.enabled) sessionHost.stopWifi(restoreCable = false)
+                synchronized(carrier) { if (running) { running = false; sessionHost.stopWifi() } }
                 val paired = block { progress -> _state.update { it.copy(pairing = WifiPairingUi.Working(progress.stage, progress.fingerprint)) } }
+                // The PC accepts the first connection for only 60 s: connect right now, even when the cable keeps the panel.
+                if (!synchronized(carrier) { cableIdle }) confirm(paired)
                 host = paired
                 writeMode(true)
-                _state.update { it.copy(enabled = true, paired = paired.summary(), state = WifiConnectionState.CONNECTING, failure = null, pairing = WifiPairingUi.Done) }
-                // The certificate is valid for the first connection for only 60 s on the PC: connect right now.
-                startIfAllowed()
+                _state.update { it.copy(enabled = true, paired = paired.summary(), state = WifiConnectionState.STANDBY, failure = null, pairing = WifiPairingUi.Done) }
+                reconcile(restart = true)
+                sessionHost.reselectCable()
             } catch (error: WifiPairingException) {
                 host = loadHost()
                 restoreAfterFailedPairing()
@@ -246,13 +281,26 @@ internal class WifiController(
         }
     }
 
-    /** A failed pairing leaves the previous pairing (if it survived) and the user's carrier choice as they were. */
+    /** A pairing the PC will not keep (the first connection never happened) is not kept here either. */
+    private fun confirm(paired: WifiPairedHost) {
+        repeat(CONFIRM_ATTEMPTS) { attempt ->
+            try { return pairer.confirm(paired) } catch (error: Exception) {
+                log("First Wi-Fi connection failed: ${(error as? WifiConnectException)?.failure ?: error::class.java.simpleName}")
+                if (attempt == CONFIRM_ATTEMPTS - 1) {
+                    runCatching { identity.forget(paired.hostId) }
+                    throw WifiPairingException(PairingFailureReason.UNREACHABLE, error)
+                }
+            }
+        }
+    }
+
+    /** A failed pairing leaves the previous pairing (if it survived) and the user's choice as they were. */
     private fun restoreAfterFailedPairing() {
         val current = host
-        if (current != null && modeStore.enabled && localNetworkGranted()) sessionHost.startWifi(current)
-        else if (modeStore.enabled && current == null) writeMode(false)
+        if (modeStore.enabled && current == null) writeMode(false)
         _state.update { it.copy(enabled = modeStore.enabled && current != null, paired = current?.summary(),
-            state = if (current == null) WifiConnectionState.NOT_PAIRED else if (modeStore.enabled) WifiConnectionState.CONNECTING else WifiConnectionState.OFF) }
+            state = if (current == null) WifiConnectionState.NOT_PAIRED else if (modeStore.enabled) WifiConnectionState.STANDBY else WifiConnectionState.OFF) }
+        reconcile(restart = true)
     }
 
     fun cancelPairing() { pairer.cancel() }
@@ -265,15 +313,20 @@ internal class WifiController(
     /** "Esquecer este PC": local only. It does not tell the PC; revoking there is a separate act on the Control Center. */
     fun forget() {
         pairer.cancel()
-        sessionHost.stopWifi()
         val current = host
         host = null
         writeMode(false)
         _state.value = initialState()
+        reconcile()
+        sessionHost.reselectCable()
         // The Keystore is touched off the main thread; a new pairing waits for this to finish so it is not wiped by it.
         forgetJob = scope.launch(io) {
             current?.let { runCatching { identity.forget(it.hostId) } }
             runCatching { identity.hostIds().forEach { runCatching { identity.forget(it) } } }
         }
+    }
+
+    private companion object {
+        const val CONFIRM_ATTEMPTS = 3
     }
 }

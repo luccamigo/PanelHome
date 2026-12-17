@@ -23,8 +23,8 @@ em execução.
 | `PanelHost.WifiBenchClient.exe` | Cliente de teste para o outro PC: `keygen`, `run`, `cleanup` |
 
 Nada disso é produto Wi-Fi: não há descoberta, tela, câmera, vídeo real, Stream
-Deck, Desktop nem pareamento por rede. O cabo continua sendo o único caminho do
-produto.
+Deck, Desktop nem pareamento por rede. O produto está em [wifi-daily.md](wifi-daily.md); feche o PanelHost
+diário antes da bancada.
 
 ## Condições C1–C9 da revisão de segurança (cumpridas no código)
 
@@ -127,7 +127,8 @@ guarda (pare o processo antes); uma confirmação diferente da prévia não faz 
 
 Recuperação, quem chama e quando: **o operador, localmente, com o processo dono
 encerrado**, depois de uma saída suja (a guarda `authorization.pending` ficou e o
-próximo `--wifi-bench` recusa começar). Nunca é automática. Se o marcador diz
+próximo `--wifi-bench` recusa começar). Na bancada nunca é automática; no [uso diário](wifi-daily.md) é, com as
+mesmas regras, que só removem acesso. Se o marcador diz
 "revogação interrompida de X" revoga só X; se X já foi compactado e está em
 `RevokedKeys`, nada além do já revogado; se o marcador é ilegível ou nomeia chave
 desconhecida, revoga todos (fail-closed).

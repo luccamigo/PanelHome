@@ -61,7 +61,9 @@ streams are never reused across a replacement.
   when any accessory is attached - permission is requested rather than assumed,
   because an unapproved accessory that forced the ADB path would keep the panel
   there even after the operator approved it. Otherwise it starts the ADB
-  development path without persisting the authentication token.
+  development path without persisting the authentication token. When the user
+  allows Wi-Fi, the service waits for the cable and runs the Wi-Fi session
+  meanwhile, unless ADB was requested explicitly; see [wifi-daily.md](wifi-daily.md).
 - No boot receiver is introduced. Restart after force-stop, reboot, or a device
   policy kill remains governed by Android and the HOME app launch lifecycle.
 - Neither an Activity nor a ViewModel participates in USB recovery. They may

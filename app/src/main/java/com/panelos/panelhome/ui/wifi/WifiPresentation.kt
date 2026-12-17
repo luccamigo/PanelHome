@@ -14,6 +14,7 @@ internal object WifiPresentation {
         WifiConnectionState.OFF -> R.string.wifi_state_off
         WifiConnectionState.NOT_PAIRED -> R.string.wifi_state_not_paired
         WifiConnectionState.UNSUPPORTED -> R.string.wifi_state_unsupported
+        WifiConnectionState.STANDBY -> R.string.wifi_state_standby
         WifiConnectionState.CONNECTING -> R.string.wifi_state_connecting
         WifiConnectionState.CONNECTED -> R.string.wifi_state_connected
         WifiConnectionState.RETRYING -> R.string.wifi_state_retrying
@@ -73,7 +74,7 @@ internal object WifiPresentation {
 
     /** Which carrier the panel is on right now, for the "Caminho em uso" row. */
     @StringRes fun carrierText(state: WifiUiState): Int =
-        if (state.usingWifi) R.string.wifi_carrier_wifi else R.string.wifi_carrier_cable
+        if (state.wifiIsCarrier) R.string.wifi_carrier_wifi else R.string.wifi_carrier_cable
 
     /** The whole 256-bit fingerprint in eight groups of eight, never shortened. */
     fun groupFingerprint(hex: String): String = hex.uppercase().chunked(8).joinToString(" ")

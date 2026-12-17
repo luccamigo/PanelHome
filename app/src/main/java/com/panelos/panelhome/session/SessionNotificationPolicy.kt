@@ -14,7 +14,7 @@ internal data class SessionNotificationContent(@StringRes val text: Int, @String
  */
 internal object SessionNotificationPolicy {
     fun content(phase: ConnectionPhase, wifi: WifiUiState?, everConnected: Boolean): SessionNotificationContent {
-        if (wifi?.enabled == true) {
+        if (wifi?.wifiIsCarrier == true) {
             val text = when (wifi.state) {
                 WifiConnectionState.CONNECTED -> R.string.session_notification_connected_wifi
                 WifiConnectionState.PAUSED -> R.string.session_notification_wifi_paused

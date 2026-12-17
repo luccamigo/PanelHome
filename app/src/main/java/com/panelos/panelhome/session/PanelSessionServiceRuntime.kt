@@ -97,6 +97,8 @@ internal class PanelSessionServiceRuntime(
     private var stateJob: Job? = null
     private var closed = false
     private var phase = ConnectionPhase.DISABLED
+    /** The phase belongs to the cable: it says nothing about a Wi-Fi session that runs while the cable waits. */
+    private val visiblePhase get() = if (activeConfig?.kind == SessionTransportKind.WIFI) ConnectionPhase.DISABLED else phase
 
     val sessionGeneration: Long
         get() = synchronized(lock) { generation }
@@ -124,6 +126,8 @@ internal class PanelSessionServiceRuntime(
                 config.accessory?.close()
                 return
             }
+            // The cable always wins: a Wi-Fi start that lost the race with an attach is simply late.
+            if (config.kind == SessionTransportKind.WIFI && activeConfig.let { it != null && it.kind != SessionTransportKind.WIFI }) return
             if (!forceRestart && active != null && activeConfig?.isEquivalentTo(config) == true) {
                 // The descriptor would otherwise be stranded: nothing else holds
                 // a reference to it once this call declines to use it.
@@ -158,7 +162,7 @@ internal class PanelSessionServiceRuntime(
             stateJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
                 created.session.uiState.collect { state ->
                     if (synchronized(lock) { active === created }) {
-                        _uiState.value = state.copy(connectionPhase = phase)
+                        _uiState.value = state.copy(connectionPhase = visiblePhase)
                     }
                 }
             }
@@ -195,8 +199,8 @@ internal class PanelSessionServiceRuntime(
         synchronized(lock) {
             if (phase == next) return
             phase = next
+            _uiState.value = _uiState.value.copy(connectionPhase = visiblePhase)
         }
-        _uiState.value = _uiState.value.copy(connectionPhase = next)
     }
 
     fun shutdown() {

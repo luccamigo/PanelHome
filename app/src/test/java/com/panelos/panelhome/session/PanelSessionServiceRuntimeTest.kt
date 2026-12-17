@@ -120,6 +120,27 @@ class PanelSessionServiceRuntimeTest {
     }
 
     @Test
+    fun `Wi-Fi never replaces a cable session and the cable always replaces Wi-Fi`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val sessions = mutableListOf<FakeServiceSession>()
+        val runtime = runtime(scope, sessions)
+        runtime.publishPhase(ConnectionPhase.WAITING_FOR_USB)
+        runtime.start(SessionTransportConfig(SessionTransportKind.WIFI))
+        assertEquals(1, sessions.size)
+        assertEquals("the cable waiting says nothing about the Wi-Fi session", ConnectionPhase.DISABLED, runtime.uiState.value.connectionPhase)
+        runtime.start(SessionTransportConfig(SessionTransportKind.NATIVE_USB, accessory = countingHandle().first, nativeGeneration = 1), forceRestart = true)
+        assertEquals(2, sessions.size)
+        runtime.start(SessionTransportConfig(SessionTransportKind.WIFI))
+        runtime.stopSession(SessionTransportKind.WIFI)
+        assertEquals(2, sessions.size)
+        assertEquals(1L, runtime.activeNativeGeneration)
+        runtime.stopSession(SessionTransportKind.NATIVE_USB)
+        assertEquals(ConnectionPhase.WAITING_FOR_USB, runtime.uiState.value.connectionPhase)
+        runtime.shutdown()
+        scope.cancel()
+    }
+
+    @Test
     fun `the USB lifecycle never stops a development session that replaced it`() {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val sessions = mutableListOf<FakeServiceSession>()

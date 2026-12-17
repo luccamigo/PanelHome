@@ -38,7 +38,8 @@ sequenceDiagram
 | Controlador (parear, ligar/desligar, esquecer, motivo da recusa) | `WifiController` |
 | Tela de Configurações com a seção "Conexão com o PC" e tela de pareamento com câmera ou código | `WifiSettingsSection`, `WifiPairActivity` |
 
-Só vale dentro de uma janela `--wifi-bench` com `--wifi-pair-port`. Sem essa janela a página do Control Center diz que o
+O pareamento vale também no [uso diário](wifi-daily.md). O restante deste documento trata da bancada: uma janela
+`--wifi-bench` com `--wifi-pair-port`. Sem janela e com o uso diário desligado, a página do Control Center diz que o
 Wi-Fi está desligado, nada escuta na rede e o cabo continua sendo o único caminho. Dentro da janela o tablet vê o
 painel **sintético** (nome do host "PanelOS WiFi bench" e uma CPU "Synthetic bench; sensors unavailable"), sem Desktop,
 sem Stream Deck, sem toque e sem controle do PC.
@@ -83,7 +84,7 @@ sem Stream Deck, sem toque e sem controle do PC.
 ## Não comprovado
 
 No tablet: pareamento por código digitado, Recusar, `ACCESS_LOCAL_NETWORK` (só Android 17+), o comportamento em segundo
-plano, bloqueio e suspensão. O Wi-Fi no PanelHost de uso diário, com dados reais, ainda não existe.
+plano, bloqueio e suspensão. O que falta no uso diário está em [wifi-daily.md](wifi-daily.md).
 
 ## Pré-requisitos e aprovações (do mantenedor)
 

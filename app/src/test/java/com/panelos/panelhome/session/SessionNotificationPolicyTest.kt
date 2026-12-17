@@ -34,5 +34,7 @@ class SessionNotificationPolicyTest {
         val cable = SessionNotificationPolicy.content(ConnectionPhase.WAITING_FOR_USB, wifi(false, WifiConnectionState.OFF), false)
         val onWifi = SessionNotificationPolicy.content(ConnectionPhase.WAITING_FOR_USB, wifi(true, WifiConnectionState.CONNECTING), false)
         assertNotEquals(cable, onWifi)
+        assertEquals("allowed, but the cable is in use", cable,
+            SessionNotificationPolicy.content(ConnectionPhase.WAITING_FOR_USB, wifi(true, WifiConnectionState.STANDBY), false))
     }
 }

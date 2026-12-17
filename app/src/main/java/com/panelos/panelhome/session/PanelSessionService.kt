@@ -99,9 +99,8 @@ class PanelSessionService : Service() {
             // a descriptor, waiting on a writer thread that a cable pull had
             // already stranded - is exactly what froze the panel on detach.
             when (intent.action) {
-                // While the user has chosen Wi-Fi, a cable plugged in does not take the session away from it.
-                // (While Wi-Fi is still being restored at start, the first start request picks the cable up if Wi-Fi does not own it.)
-                UsbManager.ACTION_USB_ACCESSORY_ATTACHED -> if (!wifiOwnsCarrier && !carrierStart.restoring) submitAttach(accessoryFrom(intent))
+                // The cable always wins, also over a Wi-Fi session that is running.
+                UsbManager.ACTION_USB_ACCESSORY_ATTACHED -> submitAttach(accessoryFrom(intent))
                 UsbManager.ACTION_USB_ACCESSORY_DETACHED -> usbLifecycle.submit(
                     UsbLifecycleEvent.AccessoryDetached(accessoryFrom(intent)?.let(::identityOf)),
                 )
@@ -149,7 +148,7 @@ class PanelSessionService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        // Wi-Fi is off until the user pairs and chooses it. Only then does it, instead of the cable, own the carrier.
+        // Wi-Fi is off until the user pairs. Then it carries the panel only while the cable is out.
         carrierStart.start(intent ?: Intent())
         return START_STICKY
     }
@@ -158,17 +157,15 @@ class PanelSessionService : Service() {
         CarrierStartCoordinator<Intent>(
             scope = serviceScope,
             restoreWifi = wifiController?.let { controller -> { controller.restore() } },
-            wifiOwnsCarrier = { wifiOwnsCarrier },
-            onWifiTookOver = { usbLifecycle.submit(UsbLifecycleEvent.CarrierDisabled) },
             selectCable = ::selectCarrier,
             afterStart = ::maybeRunBenchmark,
             log = { Log.w(LOG_TAG, "[Wifi] $it") },
         )
     }
 
-    private val wifiOwnsCarrier: Boolean get() = wifiController?.state?.value?.enabled == true
+    private val wifiAllowed: Boolean get() = wifiController?.state?.value?.enabled == true
 
-    /** The cable/ADB selection exactly as it was before Wi-Fi existed. */
+    /** The cable/ADB selection. With Wi-Fi allowed and no accessory it waits for the cable, instead of guessing ADB. */
     private fun selectCarrier(request: Intent) {
         val transportExtra = request.getStringExtra(TRANSPORT_EXTRA)
         val nativeUsb = TransportSelection.shouldUseNativeUsb(
@@ -176,7 +173,8 @@ class PanelSessionService : Service() {
             transportExtra,
             TransportSelection.hasAccessory(usbManager),
         )
-        if (!nativeUsb) {
+        val adbRequested = transportExtra.equals("adb", ignoreCase = true) || request.hasExtra(ADB_AUTH_TOKEN_EXTRA)
+        if (!nativeUsb && (adbRequested || !wifiAllowed)) {
             startAdbSession(request)
         } else if (request.action == UsbManager.ACTION_USB_ACCESSORY_ATTACHED) {
             submitAttach(accessoryFrom(request))
@@ -210,18 +208,24 @@ class PanelSessionService : Service() {
     }
 
     private inner class AndroidWifiSessionHost : WifiSessionHost {
+        // One at a time: a retry is a stop followed by a start, and the order is the whole meaning of it.
+        @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+        private val inOrder = Dispatchers.IO.limitedParallelism(1)
+
         override fun startWifi(host: WifiPairedHost) {
-            usbLifecycle.submit(UsbLifecycleEvent.CarrierDisabled)
-            serviceScope.launch(Dispatchers.IO) {
+            serviceScope.launch(inOrder) {
+                // The development ADB session is only the guess made while nothing else was allowed.
+                runtime.stopSession(SessionTransportKind.ADB_TCP)
                 runtime.start(SessionTransportConfig(kind = SessionTransportKind.WIFI, wifiHost = host))
             }
         }
 
-        override fun stopWifi(restoreCable: Boolean) {
-            serviceScope.launch(Dispatchers.IO) {
-                runtime.stopSession(SessionTransportKind.WIFI)
-                if (restoreCable) withContext(Dispatchers.Main.immediate) { selectCarrier(Intent()) }
-            }
+        override fun stopWifi() {
+            serviceScope.launch(inOrder) { runtime.stopSession(SessionTransportKind.WIFI) }
+        }
+
+        override fun reselectCable() {
+            serviceScope.launch(Dispatchers.Main.immediate) { selectCarrier(Intent()) }
         }
     }
 
@@ -505,6 +509,7 @@ class PanelSessionService : Service() {
                     ),
                     forceRestart = true,
                 )
+                wifiController?.onCableIdle(false)
                 outcome.complete(UsbOpenResult.Opened)
             }
             val result = withTimeoutOrNull(UsbLifecycleTimings.OPEN_ACCESSORY_TIMEOUT_MILLIS) {
@@ -582,6 +587,9 @@ class PanelSessionService : Service() {
         override fun publishPhase(phase: ConnectionPhase) {
             runtime.publishPhase(phase)
             updateNotification(phase)
+            // Waiting covers an empty port, a charger, a refused permission and an accessory that does not open.
+            if (phase == ConnectionPhase.WAITING_FOR_USB) wifiController?.onCableIdle(true)
+            if (phase == ConnectionPhase.DISABLED) wifiController?.onCableIdle(false)
         }
 
         override fun log(message: String) {
