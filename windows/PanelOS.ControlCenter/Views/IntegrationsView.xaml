@@ -45,7 +45,7 @@
                 <HeaderedContentControl Header="Claude Code · cota no tablet" Style="{StaticResource PanelSectionCard}" Margin="0,16,0,0">
                     <StackPanel>
                         <controls:StatusBadge Text="{Binding UsageStatus}" Margin="0,0,0,10" />
-                        <TextBlock Text="A página Uso do tablet mostra quanto da cota do Claude já foi usado e quando ela renova. O número vem do próprio Claude Code, sem usar seu login, e só se atualiza enquanto você usa o Claude Code no terminal. A cota do Codex não precisa de nada aqui."
+                        <TextBlock Text="A página Uso do tablet mostra quanto da cota do Claude já foi usado e quando ela renova. O número vem do próprio Claude Code, sem usar seu login, e só se atualiza enquanto você usa o Claude Code, no terminal ou por outro programa. A cota do Codex não precisa de nada aqui."
                                    Style="{StaticResource PanelMutedText}" TextWrapping="Wrap" />
                         <WrapPanel Margin="0,14,0,0">
                             <Button Content="Ligar…" Command="{Binding PreviewUsageOnCommand}" Style="{StaticResource PanelPrimaryButton}" Margin="0,0,10,8" AutomationProperties.Name="Ligar a leitura da cota do Claude" />

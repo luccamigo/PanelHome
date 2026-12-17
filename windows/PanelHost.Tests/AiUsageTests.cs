@@ -22,6 +22,10 @@ public sealed class AiUsageTests
     private string _root = "";
     private string Claude => Path.Combine(_root, "statusline", "usage.json");
 
+    private string ClaudeCache => Path.Combine(_root, ".claude.json");
+    private static string Cache(DateTimeOffset at, double used, long resetsAt) =>
+        $$$"""{"secret":"x","cachedUsageUtilization":{"fetchedAtMs":{{{at.ToUnixTimeMilliseconds()}}},"utilization":{"five_hour":{"utilization":{{{used.ToString(System.Globalization.CultureInfo.InvariantCulture)}}},"resets_at":"{{{DateTimeOffset.FromUnixTimeSeconds(resetsAt):yyyy-MM-ddTHH:mm:ss.ffffff}}}+00:00"},"seven_day":{"utilization":12,"resets_at":null},"seven_day_opus":null} } }""";
+
     [TestInitialize]
     public void Setup()
     {
@@ -33,7 +37,7 @@ public sealed class AiUsageTests
     public void Cleanup() => Directory.Delete(_root, true);
 
     private AiUsageService Service(TimeProvider? time = null) =>
-        new(new(Path.Combine(_root, "sessions"), Claude, Path.Combine(_root, "projects")), time ?? new FixedTime());
+        new(new(Path.Combine(_root, "sessions"), Claude, Path.Combine(_root, "projects"), ClaudeCache), time ?? new FixedTime());
     private AiUsageToolMessage Tool(string id) => Service().Read().Tools.Single(tool => tool.Id == id);
 
     private static string Quota(DateTimeOffset at, double used, long resetsAt, string limit = "\"codex\"", string type = "event_msg") =>
@@ -96,6 +100,54 @@ public sealed class AiUsageTests
         Assert.AreEqual(10, service.Read().Tools[0].Windows[0].UsedPercent);
         File.AppendAllText(path, Quota(Now, 11, Unix + 3600) + "\n");
         Assert.AreEqual(11, service.Read().Tools[0].Windows[0].UsedPercent);
+    }
+
+    [TestMethod]
+    public void Claude_outside_the_terminal_uses_the_quota_Claude_Code_keeps_and_the_newest_reading_wins()
+    {
+        File.WriteAllText(ClaudeCache, Cache(Now.AddMinutes(-5), 4, Unix + 3600));
+        Assert.AreEqual(AiUsageStatus.Off, Tool("claude").Status, "Read while turned off");
+
+        ClaudeUsageFile.Create(Claude);
+        var tool = Tool("claude");
+        Assert.AreEqual(AiUsageStatus.Ready, tool.Status);
+        Assert.AreEqual(Unix - 300, tool.ReadAt);
+        Assert.AreEqual(1, tool.Windows.Count);
+        Assert.AreEqual((300, 4, Unix + 3600), (tool.Windows[0].Minutes, tool.Windows[0].UsedPercent, tool.Windows[0].ResetsAt));
+
+        void Terminal(long readAt) => File.WriteAllText(Claude,
+            $$"""{"ReadAt":{{readAt}},"Windows":[{"Minutes":300,"UsedPercent":9,"ResetsAt":{{Unix + 3600}}}]}""");
+        Terminal(Unix - 10);
+        Assert.AreEqual(9, Tool("claude").Windows[0].UsedPercent);
+        Terminal(Unix - 900);
+        Assert.AreEqual(4, Tool("claude").Windows[0].UsedPercent);
+    }
+
+    [TestMethod]
+    public void Claude_cache_that_is_missing_or_not_understood_only_means_no_reading()
+    {
+        ClaudeUsageFile.Create(Claude);
+        Assert.AreEqual(AiUsageStatus.Waiting, Tool("claude").Status);
+        foreach (var text in new[] { "", "{", "[]", "{}", """{"cachedUsageUtilization":null}""", """{"cachedUsageUtilization":{"fetchedAtMs":"x","utilization":{}}}""",
+            Cache(Now.AddDays(3), 4, Unix + 3600), Cache(Now, 4, Unix + 30 * 86400), Cache(Now, 4, Unix + 3600).Replace("resets_at", "renews") })
+        {
+            File.WriteAllText(ClaudeCache, text);
+            Assert.AreEqual(AiUsageStatus.Waiting, Tool("claude").Status, text);
+        }
+    }
+
+    [TestMethod]
+    public void Claude_cache_is_read_again_after_it_changes_and_survives_a_half_written_file()
+    {
+        ClaudeUsageFile.Create(Claude);
+        var service = Service();
+        int? Used() => service.Read().Tools[1].Windows is { Count: > 0 } windows ? windows[0].UsedPercent : null;
+        File.WriteAllText(ClaudeCache, Cache(Now, 4, Unix + 3600));
+        Assert.AreEqual(4, Used());
+        File.WriteAllText(ClaudeCache, Cache(Now, 4, Unix + 3600)[..^9]);
+        Assert.AreEqual(4, Used());
+        File.WriteAllText(ClaudeCache, Cache(Now, 55, Unix + 3600));
+        Assert.AreEqual(55, Used());
     }
 
     [TestMethod]

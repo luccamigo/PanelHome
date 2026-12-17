@@ -7,7 +7,7 @@ A página **Uso** mostra quanto da cota de cada ferramenta já foi usado, quando
 1. Com Host e tablet conectados e ambos compatíveis, abra **Uso** no carrossel. Para esconder a página, desligue **Página Uso** nas Configurações.
 2. **Codex** não precisa de nada: o número aparece se houver sessões do Codex neste PC.
 3. **Claude Code** começa desligado. No Control Center, em **Integrações**, o cartão **Claude Code · cota no tablet** mostra a mudança exata antes de **Ligar…**. **Desligar** desfaz a mudança.
-4. A cota do Claude só se atualiza enquanto você usa o Claude Code no terminal. O tablet mostra a hora da última leitura.
+4. A cota do Claude só se atualiza enquanto você usa o Claude Code: a cada resposta no terminal, e a cada poucos minutos quando outro programa o executa. O tablet mostra a hora da última leitura.
 
 A barra fica amarela a partir de 90%. Quando uma janela renova depois da leitura, a página diz **Janela renovada** em vez de repetir a porcentagem antiga.
 
@@ -18,9 +18,9 @@ Tudo é lido de arquivos do próprio usuário neste PC. Não há login, chave ne
 | Ferramenta | Fonte | Sessão ativa |
 |---|---|---|
 | Codex | linha `token_count` mais recente em `%CODEX_HOME%\sessions` (padrão `~\.codex\sessions`) | arquivo de sessão alterado nos últimos 5 min |
-| Claude Code | `rate_limits` que o Claude Code entrega à [linha de status](https://code.claude.com/docs/en/statusline) | arquivo de sessão em `~\.claude\projects` alterado nos últimos 5 min |
+| Claude Code | a leitura mais nova entre `rate_limits`, que o Claude Code entrega à [linha de status](https://code.claude.com/docs/en/statusline) no terminal, e `cachedUsageUtilization`, que ele guarda em `~\.claude.json` | arquivo de sessão em `~\.claude\projects` alterado nos últimos 5 min |
 
-Os arquivos de sessão guardam conversas privadas. Do Codex, o Host procura as linhas de cota no final dos arquivos recentes e usa só os números delas. Do Claude, o Host olha somente a data dos arquivos de sessão, nunca o conteúdo. Conta, plano, projeto e texto de conversa não são enviados ao tablet nem gravados.
+Os arquivos de sessão guardam conversas privadas. Do Codex, o Host procura as linhas de cota no final dos arquivos recentes e usa só os números delas. Do Claude, o Host olha somente a data dos arquivos de sessão, nunca o conteúdo. De `~\.claude.json`, usa só as porcentagens, as renovações e a hora da leitura. Conta, plano, projeto e texto de conversa não são enviados ao tablet nem gravados.
 
 ## O que o botão Ligar faz
 
@@ -32,6 +32,7 @@ Desligar apaga primeiro `usage.json` e depois tira a entrada e as cópias. Se o 
 
 ## Limites conhecidos
 
+- `cachedUsageUtilization` não é um formato documentado. Se uma versão futura do Claude Code o mudar, a cota volta a aparecer só com o uso no terminal.
 - Se o PC desligar no meio da gravação, a última cota do Claude se perde e a página espera a próxima leitura.
 - Uma renovação mais distante que a duração da janela, com um dia de folga, é tratada como sem leitura.
 - Se você juntar outro comando à linha de status do PanelOS, desligar mantém a sua linha, mas ela passa a chamar um programa que foi apagado.

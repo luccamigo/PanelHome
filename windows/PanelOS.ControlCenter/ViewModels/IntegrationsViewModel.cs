@@ -296,7 +296,7 @@ public sealed class IntegrationsViewModel : ObservableObject
         {
             _installPreview = _usage.Preview(); _removalPreview = null; _usageDialog = true;
             DialogTitle = "Ligar a leitura da cota do Claude?";
-            DialogBody = $"Vou copiar os arquivos listados para {_usage.InstallDirectory} e acrescentar a entrada statusLine em {_installPreview.SettingsPath}. Com ela, o próprio Claude Code entrega a cota ao PanelOS a cada resposta; nenhum login ou senha é usado, e o PanelOS guarda só as porcentagens, a hora da renovação e a hora da leitura. Vai aparecer uma linha com a cota no terminal do Claude Code, e o número só se atualiza enquanto você o usa no terminal. Backup em {_installPreview.BackupPath}. Abaixo estão os arquivos com o SHA-256 e o texto exato que será gravado.";
+            DialogBody = $"Vou copiar os arquivos listados para {_usage.InstallDirectory} e acrescentar a entrada statusLine em {_installPreview.SettingsPath}. Com ela, o próprio Claude Code entrega a cota ao PanelOS a cada resposta no terminal. Fora do terminal, o PanelOS lê a cota que o Claude Code guarda em .claude.json, na sua pasta de usuário; nenhum login ou senha é usado, e o PanelOS guarda só as porcentagens, a hora da renovação e a hora da leitura. Vai aparecer uma linha com a cota no terminal do Claude Code, e o número só se atualiza enquanto você usa o Claude Code. Backup em {_installPreview.BackupPath}. Abaixo estão os arquivos com o SHA-256 e o texto exato que será gravado.";
             PreviewFilesText = string.Join("\n", (_installPreview.Files ?? []).Select(Describe));
             PreviewText = _installPreview.Text; OpenDialog();
         }
@@ -336,7 +336,7 @@ public sealed class IntegrationsViewModel : ObservableObject
     {
         try
         {
-            if (_usageDialog && _installPreview is { } on) { _usage.Install(on); Outcome = "Leitura ligada. A cota aparece no tablet depois da próxima resposta do Claude Code no terminal."; }
+            if (_usageDialog && _installPreview is { } on) { _usage.Install(on); Outcome = "Leitura ligada. A cota aparece no tablet depois da próxima resposta do Claude Code."; }
             else if (_usageDialog && _removalPreview is { } off)
             {
                 _usage.Remove(off);

@@ -7,7 +7,7 @@ using PanelOS.Windows.Management;
 namespace PanelHost.Services;
 
 /// <summary>Where the numbers come from. Only files of this user on this PC; no login, no network.</summary>
-internal sealed record AiUsageSources(string CodexSessions, string ClaudeUsage, string ClaudeProjects)
+internal sealed record AiUsageSources(string CodexSessions, string ClaudeUsage, string ClaudeProjects, string ClaudeCache)
 {
     public static AiUsageSources ForCurrentUser()
     {
@@ -17,13 +17,16 @@ internal sealed record AiUsageSources(string CodexSessions, string ClaudeUsage, 
         return new(
             Path.Combine(codex, "sessions"),
             Path.Combine(PanelOSPaths.LocalDataDirectory, ClaudeSettingsEntry.UsageStatusLine.FolderName, ClaudeUsageFile.FileName),
-            Path.Combine(profile, ".claude", "projects"));
+            Path.Combine(profile, ".claude", "projects"),
+            Path.Combine(profile, ".claude.json"));
     }
 }
 
 /// <summary>
-/// Reads the quota Codex writes in its own session files and the one the Claude Code status line left for PanelOS.
-/// The session files hold private conversations: only the quota numbers of the quota lines leave this class.
+/// Reads the quota Codex writes in its own session files and, for Claude Code, the newest of the one its status line left
+/// for PanelOS and the one it keeps in its own settings cache. The status line only runs in a terminal; the cache also
+/// changes when another program drives Claude Code.
+/// These files hold private data: only the quota numbers leave this class.
 /// </summary>
 internal sealed class AiUsageService(AiUsageSources sources, TimeProvider? time = null)
 {
@@ -41,6 +44,8 @@ internal sealed class AiUsageService(AiUsageSources sources, TimeProvider? time 
     private Dictionary<string, Cached> _codexCache = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>Kept while the newest files have no quota line yet.</summary>
     private Reading? _codexLatest;
+    private Cached? _claudeCache;
+    private const int MaximumCacheBytes = 32 * 1024 * 1024;
 
     private long Now => _time.GetUtcNow().ToUnixTimeSeconds();
 
@@ -59,13 +64,50 @@ internal sealed class AiUsageService(AiUsageSources sources, TimeProvider? time 
 
     private AiUsageToolMessage ReadClaude()
     {
-        if (ClaudeUsageFile.Read(sources.ClaudeUsage) is not { } usage) return new();
+        // The button that turns the reading on covers both sources.
+        if (ClaudeUsageFile.Read(sources.ClaudeUsage) is not { } usage) { _claudeCache = null; return new(); }
+        var reading = ReadClaudeCache() is { } cached && cached.ReadAt > usage.ReadAt ? cached : new(usage.ReadAt, usage.Windows);
         // Only the modification time of the session files; their content is never opened.
         var active = Directory.Exists(sources.ClaudeProjects)
             ? CountActive(Directory.EnumerateDirectories(sources.ClaudeProjects)
                 .SelectMany(project => Directory.EnumerateFiles(project, "*.jsonl")).Select(File.GetLastWriteTimeUtc))
             : 0;
-        return Tool(active, new(usage.ReadAt, usage.Windows));
+        return Tool(active, reading);
+    }
+
+    /// <summary>Not a documented format: anything unexpected means no reading from here, and the status line still works.</summary>
+    private Reading? ReadClaudeCache()
+    {
+        try
+        {
+            var file = new FileInfo(sources.ClaudeCache);
+            if (!file.Exists || file.Length > MaximumCacheBytes) return null;
+            if (_claudeCache is { } known && known.Length == file.Length && known.WrittenAt == file.LastWriteTimeUtc) return known.Reading;
+            using var stream = new FileStream(file.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var json = JsonDocument.Parse(stream);
+            _claudeCache = new(file.Length, file.LastWriteTimeUtc, ParseClaudeCache(json.RootElement));
+        }
+        // Caught in the middle of a write: the previous reading still holds.
+        catch (Exception error) when (error is JsonException or IOException or UnauthorizedAccessException) { }
+        return _claudeCache?.Reading;
+    }
+
+    private Reading? ParseClaudeCache(JsonElement root)
+    {
+        if (Child(root, "cachedUsageUtilization") is not { } cache || Number(cache, "fetchedAtMs") is not { } fetched ||
+            Child(cache, "utilization") is not { } limits) return null;
+        var readAt = (long)(fetched / 1000);
+        if (!ClaudeUsageFile.IsReadTime(readAt, Now)) return null;
+        var windows = new List<AiUsageWindow>();
+        foreach (var (name, minutes) in new[] { ("five_hour", 300), ("seven_day", 10080) })
+        {
+            if (Child(limits, name) is { } window && Number(window, "utilization") is { } used &&
+                DateTimeOffset.TryParse(Text(window, "resets_at"), System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.AssumeUniversal, out var resets) &&
+                new AiUsageWindow(minutes, Math.Clamp(used, 0, 100), resets.ToUnixTimeSeconds()) is var valid && ClaudeUsageFile.IsValid(valid))
+                windows.Add(valid);
+        }
+        return windows.Count == 0 ? null : new(readAt, windows);
     }
 
     private AiUsageToolMessage ReadCodex()

@@ -50,7 +50,7 @@
     <string name="usage_codex_off">O Codex não foi encontrado neste PC.</string>
     <string name="usage_claude_off">Leitura desligada. Ligue no Control Center do PC, em Integrações.</string>
     <string name="usage_codex_waiting">Ainda sem leitura. Aparece quando o Codex informar a cota.</string>
-    <string name="usage_claude_waiting">Ainda sem leitura. Aparece quando o Claude Code informar a cota no terminal.</string>
+    <string name="usage_claude_waiting">Ainda sem leitura. Aparece depois da próxima resposta do Claude Code.</string>
     <string name="usage_loading">Lendo o uso no PC…</string>
     <string name="usage_disconnected">Aparece quando o PC conectar.</string>
     <string name="audio_master">Volume geral</string>
