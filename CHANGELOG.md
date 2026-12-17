@@ -12,12 +12,16 @@ Formato simples, em português. A versão segue `vMAJOR.MINOR.PATCH`.
   e troca do dispositivo padrão de saída e entrada. Pode ser ocultada nas Configurações.
 - Página Uso no tablet: cota usada do Codex e do Claude Code, renovação e sessões ativas. A leitura
   do Claude Code é ligada e desligada por um botão no Control Center.
+- Troca automática de página: jogo aberto leva a Computador, chamada a Áudio, aviso importante a Avisos
+  e cota de IA acima de 90% a Uso. Avisa 5 segundos antes, volta sozinho e cada situação pode ser desligada.
 
 ### Corrigido
 
 - Identificador COM de `IMMDeviceCollection`, que impedia listar os dispositivos de áudio do Windows.
 - Queda da conexão do tablet com o PC ocupado: a lista de processos consultava de novo o dono de cada
   programa a cada leitura e segurava o envio de dados por vários segundos. Agora consulta uma vez por programa.
+- Tela remota limitada a cerca de 64 leituras por segundo no Windows 11, que ignorava o temporizador rápido
+  de programas sem janela.
 
 ## Como preencher
 

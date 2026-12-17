@@ -36,6 +36,10 @@ interface PanelSession {
     fun requestTerminateProcess(key: String) {}
     fun dismissTermination() {}
     fun setUiTouchActive(active: Boolean) {}
+    fun pageShown(key: String?, pages: Set<String>, switchable: Boolean) {}
+    fun setScreenOn(on: Boolean) {}
+    fun acceptPagePrompt() {}
+    fun dismissPagePrompt() {}
     fun markNoticesSeen() {}
     fun dismissNoticeBanner() {}
     fun permissionShown(requestId: String) {}

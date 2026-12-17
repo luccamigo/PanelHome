@@ -4,6 +4,7 @@ import com.panelos.panelhome.domain.model.MediaArtwork
 import com.panelos.panelhome.domain.protocol.DesktopStateMessage
 import com.panelos.panelhome.domain.protocol.AiUsageStateMessage
 import com.panelos.panelhome.domain.protocol.AudioMixerStateMessage
+import com.panelos.panelhome.domain.protocol.PcContextStateMessage
 import com.panelos.panelhome.domain.protocol.LoopMediaChunkMessage
 import com.panelos.panelhome.domain.protocol.LoopMediaStateMessage
 import com.panelos.panelhome.domain.protocol.PanelCommand
@@ -88,6 +89,10 @@ sealed interface PanelConnectionEvent {
 
     data class AiUsageStateReceived(
         val state: AiUsageStateMessage,
+    ) : PanelConnectionEvent
+
+    data class PcContextReceived(
+        val state: PcContextStateMessage,
     ) : PanelConnectionEvent
 
     data class LoopMediaStateReceived(

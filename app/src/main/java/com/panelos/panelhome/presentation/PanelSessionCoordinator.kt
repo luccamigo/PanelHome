@@ -104,6 +104,9 @@ internal class PanelSessionCoordinator(
         onPermissionReady = onPermissionReady, initialState = initialIntegrationsState) { integrations ->
         _uiState.update { it.copy(integrations = integrations) }
     }
+    private val pageRulesController = PageRulesController(monitoringClock) { rules ->
+        _uiState.update { it.copy(pageRules = rules) }
+    }
     private val desktopController = DesktopController(
         scope = scope,
         videoConnection = videoConnection,
@@ -184,6 +187,7 @@ internal class PanelSessionCoordinator(
             while (true) {
                 delay(100)
                 integrationsController.tick()
+                pageRulesController.tick(_uiState.value)
             }
         }
         scope.launch {
@@ -267,6 +271,10 @@ internal class PanelSessionCoordinator(
     override fun requestTerminateProcess(key: String) = monitoringController.requestTerminate(key)
     override fun dismissTermination() = monitoringController.dismissTermination()
     override fun setUiTouchActive(active: Boolean) = integrationsController.setTouchActive(active)
+    override fun pageShown(key: String?, pages: Set<String>, switchable: Boolean) = pageRulesController.pageShown(key, pages, switchable)
+    override fun setScreenOn(on: Boolean) = pageRulesController.setScreenOn(on)
+    override fun acceptPagePrompt() = pageRulesController.accept()
+    override fun dismissPagePrompt() = pageRulesController.dismiss()
     override fun markNoticesSeen() = integrationsController.markNoticesSeen()
     override fun dismissNoticeBanner() = integrationsController.dismissBanner()
     override fun permissionShown(requestId: String) = integrationsController.permissionShown(requestId)
@@ -443,7 +451,7 @@ internal class PanelSessionCoordinator(
                 streamDeckController.onDisconnected()
                 loopMediaController.onDisconnected()
                 audioMixerController.onDisconnected()
-                _uiState.update { it.copy(aiUsage = it.aiUsage.copy(usage = null)) }
+                _uiState.update { it.copy(aiUsage = it.aiUsage.copy(usage = null), pcContext = it.pcContext.copy(state = null)) }
                 reconcileVideoLifecycle()
             }
 
@@ -474,7 +482,12 @@ internal class PanelSessionCoordinator(
                 }
                 loopMediaController.onConnected(event.features)
                 audioMixerController.onConnected(event.features)
-                _uiState.update { it.copy(aiUsage = AiUsageUiState(PanelProtocol.FEATURE_AI_USAGE in event.features)) }
+                _uiState.update {
+                    it.copy(
+                        aiUsage = AiUsageUiState(PanelProtocol.FEATURE_AI_USAGE in event.features),
+                        pcContext = PcContextUiState(PanelProtocol.FEATURE_PC_CONTEXT in event.features),
+                    )
+                }
                 videoLogger.debug(
                     "[TouchDebug] HANDSHAKE hostFeatures=${event.features.sorted()} " +
                         "touchNegotiated=${PanelProtocol.FEATURE_TOUCH in event.features}",
@@ -541,6 +554,10 @@ internal class PanelSessionCoordinator(
                 if (PanelProtocol.FEATURE_AI_USAGE in hostFeatures) it.copy(aiUsage = it.aiUsage.copy(usage = event.state)) else it
             }
 
+            is PanelConnectionEvent.PcContextReceived -> _uiState.update {
+                if (PanelProtocol.FEATURE_PC_CONTEXT in hostFeatures) it.copy(pcContext = it.pcContext.copy(state = event.state)) else it
+            }
+
             is PanelConnectionEvent.LoopMediaStateReceived ->
                 loopMediaController.applyState(event.state)
 
@@ -580,7 +597,7 @@ internal class PanelSessionCoordinator(
                 streamDeckController.onDisconnected()
                 loopMediaController.onDisconnected()
                 audioMixerController.onDisconnected()
-                _uiState.update { it.copy(aiUsage = it.aiUsage.copy(usage = null)) }
+                _uiState.update { it.copy(aiUsage = it.aiUsage.copy(usage = null), pcContext = it.pcContext.copy(state = null)) }
                 reconcileVideoLifecycle()
             }
         }

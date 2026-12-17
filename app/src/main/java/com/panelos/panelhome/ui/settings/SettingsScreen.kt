@@ -144,6 +144,30 @@ internal fun SettingsScreen(
                         }
                     }
                 }
+                if (monitoring != null) {
+                    Text("Trocar de página sozinho", style = MaterialTheme.typography.headlineSmall)
+                    Text("Avisa 5 segundos antes e volta quando termina. Nunca troca enquanto você toca na tela.",
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(24.dp)) {
+                        Column {
+                            SettingSwitchRow("Jogo aberto: ir para Computador", "Enquanto um jogo estiver aberto no PC.",
+                                monitoring.preferences.openOnGame,
+                                { onMonitoringPreferences(monitoring.preferences.copy(openOnGame = it)) })
+                            Separator()
+                            SettingSwitchRow("Chamada: ir para Áudio", "Discord, WhatsApp, Teams ou navegador usando o microfone.",
+                                monitoring.preferences.openOnCall,
+                                { onMonitoringPreferences(monitoring.preferences.copy(openOnCall = it)) })
+                            Separator()
+                            SettingSwitchRow("Aviso importante: ir para Avisos", "Erro ou atenção publicado por um programa. Volta depois de um minuto.",
+                                monitoring.preferences.openOnNotice,
+                                { onMonitoringPreferences(monitoring.preferences.copy(openOnNotice = it)) })
+                            Separator()
+                            SettingSwitchRow("Limite de IA: ir para Uso", "Codex ou Claude Code acima de 90%. Volta depois de um minuto.",
+                                monitoring.preferences.openOnUsage,
+                                { onMonitoringPreferences(monitoring.preferences.copy(openOnUsage = it)) })
+                        }
+                    }
+                }
                 Text(
                     text = stringResource(R.string.power_settings_section),
                     style = MaterialTheme.typography.headlineSmall,

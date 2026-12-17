@@ -30,6 +30,7 @@ para requisitos, desenvolvimento e validação manual.
 - [GIF e vídeo em loop](loop-media.md): importação no PC, página Mídia e contrato aditivo.
 - [Mixer de áudio](audio-mixer.md): volume por programa, microfone, dispositivos e contrato aditivo.
 - [Uso do Codex e do Claude Code](ai-usage.md): cotas no tablet, de onde vêm os números e contrato aditivo.
+- [Troca automática de página](page-rules.md): jogo, chamada, aviso e limite de IA abrem a página certa.
 - [PanelDisplayDriver](../driver/PanelDisplayDriver/README.md).
 - [Driver WinUSB/AOA](../windows/PanelHost/Transport/Driver/README.md).
 

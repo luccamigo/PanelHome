@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
@@ -20,7 +21,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.tween
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -28,9 +31,13 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerEventPass
 import com.panelos.panelhome.ui.integrations.NoticesScreen
 import com.panelos.panelhome.ui.integrations.NoticeBanner
+import com.panelos.panelhome.ui.integrations.PageRulePromptCard
 import com.panelos.panelhome.ui.integrations.PermissionOverlay
+import com.panelos.panelhome.ui.theme.PanelSize
+import com.panelos.panelhome.presentation.PageRule
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.panelos.panelhome.R
 import com.panelos.panelhome.domain.model.PanelMode
@@ -110,6 +117,12 @@ internal fun PanelApp(
         "computer" -> "Computador"; "processes" -> "Processos"; "notices" -> "Avisos"; "audio" -> "Áudio"; "usage" -> "Uso"
         else -> streamDeck.pages.find { it.id == key }?.name ?: key
     } }
+    // What the automatic page change calls each page. Processos is a tab of Computador, so it has no key here.
+    val pageKeys = pageRoutes - "processes" + buildMap {
+        put("home", 0)
+        layout.mediaPage?.let { put("media", it) }
+    }
+    var shownPage by remember { mutableStateOf(0) }
     val audioActions = remember(viewModel) {
         AudioActions(
             onMasterVolume = viewModel::setVolume,
@@ -133,6 +146,19 @@ internal fun PanelApp(
     val reducedMotion = LocalPanelReducedMotion.current
     LaunchedEffect(uiState.mode, monitoring.computerAvailable, monitoring.preferences.computerPage) {
         if (uiState.mode != PanelMode.DASHBOARD || !chartsOn) detailOpen = false
+    }
+
+    val shownKey = if (uiState.mode == PanelMode.DASHBOARD) pageKeys.entries.find { it.value == shownPage }?.key else null
+    LaunchedEffect(viewModel, shownKey, pageKeys.keys, detailOpen) { viewModel.pageShown(shownKey, pageKeys.keys, !detailOpen) }
+    LifecycleResumeEffect(viewModel) {
+        viewModel.setScreenOn(true)
+        onPauseOrDispose { viewModel.setScreenOn(false) }
+    }
+    val jump = uiState.pageRules.jump
+    LaunchedEffect(jump?.id) {
+        val target = jump?.let { pageKeys[it.pageKey] } ?: return@LaunchedEffect
+        if (jump.rule == PageRule.GAME) computerTab = ComputerTab.CHARTS
+        requestedPage = target
     }
 
     BackHandler(enabled = uiState.mode != PanelMode.DASHBOARD) {
@@ -175,6 +201,7 @@ internal fun PanelApp(
                     modifier = if (detailOpen || integrations.permission != null) Modifier.clearAndSetSemantics {} else Modifier,
                     requestedPage = requestedPage,
                     onPageJumpConsumed = { requestedPage = null },
+                    onPageShown = { shownPage = it },
                     topBarStart = { page ->
                         when {
                             page == 0 -> ClockBlock(dateTime)
@@ -335,6 +362,10 @@ internal fun PanelApp(
                     compact = desktop && banner.notice.level in setOf("info", "success"), pages = pageNames,
                     onDismiss = viewModel::dismissNoticeBanner,
                     onOpenNotices = { navigate("notices") }, onNavigate = navigate)
+            }
+            uiState.pageRules.prompt?.let { prompt ->
+                PageRulePromptCard(prompt, pageNames[prompt.rule.pageKey].orEmpty(), viewModel::dismissPagePrompt, viewModel::acceptPagePrompt,
+                    Modifier.align(Alignment.BottomCenter).padding(bottom = PanelSize.navBar + 12.dp, start = 16.dp, end = 16.dp))
             }
             AnimatedVisibility(integrations.permission != null && integrations.permissionsAvailable,
                 enter = fadeIn(tween(if (reducedMotion) 100 else 200)) + scaleIn(tween(if (reducedMotion) 0 else 200), initialScale = if (reducedMotion) 1f else 0.96f),

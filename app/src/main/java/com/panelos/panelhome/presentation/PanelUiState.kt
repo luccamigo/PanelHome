@@ -11,6 +11,7 @@ import com.panelos.panelhome.domain.model.PanelMode
 import com.panelos.panelhome.domain.model.StreamDeckLayout
 import com.panelos.panelhome.domain.protocol.AiUsageStateMessage
 import com.panelos.panelhome.domain.protocol.LoopMediaKind
+import com.panelos.panelhome.domain.protocol.PcContextStateMessage
 import java.io.File
 
 data class PanelUiState(
@@ -36,9 +37,14 @@ data class PanelUiState(
     val loopMedia: LoopMediaUiState = LoopMediaUiState(),
     val audioMixer: AudioMixerUiState = AudioMixerUiState(),
     val aiUsage: AiUsageUiState = AiUsageUiState(),
+    val pcContext: PcContextUiState = PcContextUiState(),
+    val pageRules: PageRulesState = PageRulesState(),
     /** FPS of the app in front on the PC. Born [FpsState.Unavailable]: nothing produces it yet. */
     val fps: FpsState = FpsState.Unavailable,
 )
+
+/** What is going on at the PC. [state] is null until it speaks, and again when the connection drops. */
+data class PcContextUiState(val negotiated: Boolean = false, val state: PcContextStateMessage? = null)
 
 /** The Uso page. */
 data class AiUsageUiState(

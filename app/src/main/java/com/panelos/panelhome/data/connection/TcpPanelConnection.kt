@@ -3,6 +3,7 @@ package com.panelos.panelhome.data.connection
 import com.panelos.panelhome.domain.protocol.AiUsageStateMessage
 import com.panelos.panelhome.domain.protocol.AudioMixerStateMessage
 import com.panelos.panelhome.domain.protocol.CommandMessage
+import com.panelos.panelhome.domain.protocol.PcContextStateMessage
 import com.panelos.panelhome.domain.protocol.DesktopStateMessage
 import com.panelos.panelhome.domain.protocol.ErrorMessage
 import com.panelos.panelhome.domain.protocol.HelloAckMessage
@@ -351,6 +352,10 @@ class TransportPanelConnection(
 
                 is AiUsageStateMessage -> mutableEvents.emit(
                     PanelConnectionEvent.AiUsageStateReceived(message),
+                )
+
+                is PcContextStateMessage -> mutableEvents.emit(
+                    PanelConnectionEvent.PcContextReceived(message),
                 )
 
                 is LoopMediaStateMessage -> mutableEvents.emit(

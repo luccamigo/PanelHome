@@ -456,7 +456,8 @@ public sealed class StreamDeckSessionTests
             StreamDeckRuntime? runtime = null,
             LoopMediaService? loopMediaService = null,
             AudioMixerService? audioMixer = null,
-            AiUsageService? aiUsage = null)
+            AiUsageService? aiUsage = null,
+            PcContextService? pcContext = null)
         {
             var ownsRuntime = runtime is null;
             runtime ??= CreateRuntime(maximumIconBytes);
@@ -481,7 +482,8 @@ public sealed class StreamDeckSessionTests
                     : UnavailableStreamDeckService.Instance,
                 loopMediaService: loopMediaService,
                 audioMixer: audioMixer,
-                aiUsage: aiUsage);
+                aiUsage: aiUsage,
+                pcContext: pcContext);
             var sessionTask = session.HandleAsync(
                 new StreamPanelConnection(
                     PanelChannelId.Control,

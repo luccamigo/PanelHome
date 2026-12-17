@@ -98,6 +98,7 @@ internal fun PanelHomePager(
     userScrollEnabled: Boolean = true,
     requestedPage: Int? = null,
     onPageJumpConsumed: () -> Unit = {},
+    onPageShown: (Int) -> Unit = {},
     alertsUnseen: Boolean = false,
     topBarStart: @Composable (Int) -> Unit = {},
     topBarEnd: @Composable (Int) -> Unit = {},
@@ -126,6 +127,7 @@ internal fun PanelHomePager(
         requestedPage?.let { pagerState.scrollToPage(clampHomePage(it, pageCount)); onPageJumpConsumed() }
     }
     LaunchedEffect(currentPage) {
+        onPageShown(currentPage)
         if (layout.isShortcutsPage(currentPage)) lastShortcutsPage = currentPage
         // Entering (or leaving) Mídia always starts clean.
         mediaRevealed = false

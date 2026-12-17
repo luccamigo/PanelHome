@@ -235,6 +235,7 @@ internal static class PanelHostApplication
             journalPath: PanelOSPaths.OpenMicrophonesFile));
 
         services.AddSingleton(_ => new AiUsageService(AiUsageSources.ForCurrentUser()));
+        services.AddSingleton(_ => new PcContextService(new WindowsPcContextSource()));
 
         services.AddSingleton<IPanelTransport>(provider =>
             options.Transport == PanelHostTransportKind.Usb
@@ -257,7 +258,8 @@ internal static class PanelHostApplication
             termination: provider.GetRequiredService<ProcessTerminationService>(),
             loopMediaService: provider.GetRequiredService<LoopMediaService>(),
             audioMixer: provider.GetRequiredService<AudioMixerService>(),
-            aiUsage: provider.GetRequiredService<AiUsageService>()));
+            aiUsage: provider.GetRequiredService<AiUsageService>(),
+            pcContext: provider.GetRequiredService<PcContextService>()));
         services.AddSingleton<PanelHostServer>(provider => new(
             provider.GetRequiredService<PanelClientSession>(),
             provider.GetRequiredService<IPanelTransport>().Listen(PanelChannelId.Control),

@@ -12,13 +12,13 @@ Execute na raiz do repositório:
 .\gradlew.bat testDebugUnitTest lintDebug assembleDebug assembleRelease
 ```
 
-Os testes ChromeScreenshotTest, InstrumentScreenshotTest, AudioScreenTest e UsageScreenTest renderizam Compose
+Os testes ChromeScreenshotTest, InstrumentScreenshotTest, AudioScreenTest, UsageScreenTest e PageRulePromptScreenTest renderizam Compose
 com Robolectric/Roborazzi, sem emulador ou USB. O padrão verifica as imagens em
 app/src/test/screenshots. Uma diferença visual falha o teste. Para atualizar
 as referências depois de revisar uma mudança intencional:
 
 ```powershell
-.\gradlew.bat testDebugUnitTest --tests '*ScreenshotTest' --tests '*AudioScreenTest' --tests '*UsageScreenTest' -PpanelRecordScreenshots=true
+.\gradlew.bat testDebugUnitTest --tests '*ScreenshotTest' --tests '*AudioScreenTest' --tests '*UsageScreenTest' --tests '*PromptScreenTest' -PpanelRecordScreenshots=true
 ```
 
 Revise o diff dos PNGs antes de aceitar a nova referência. Para exportar capturas

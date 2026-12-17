@@ -13,6 +13,11 @@ data class MonitoringPreferences(
     val permissionSound: Boolean = false,
     val audioPage: Boolean = true,
     val usagePage: Boolean = true,
+    /** Open the page that goes with a situation at the PC. See [PageRule]. */
+    val openOnGame: Boolean = true,
+    val openOnCall: Boolean = true,
+    val openOnNotice: Boolean = true,
+    val openOnUsage: Boolean = true,
 )
 
 data class TelemetrySample(

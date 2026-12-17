@@ -28,6 +28,8 @@ object PanelProtocol {
     const val FEATURE_AUDIO_MIXER = "audio_mixer"
     /** Additive: quota of the AI tools used on the PC. */
     const val FEATURE_AI_USAGE = "ai_usage"
+    /** Additive: open game and ongoing call, for the automatic page. */
+    const val FEATURE_PC_CONTEXT = "pc_context"
     const val FEATURE_FOREGROUND_PRESENTS = "foreground_presents_v1"
     /** Additive: the host may send up to [MAX_PROCESS_ITEMS] processes instead of the top 15. */
     const val FEATURE_PROCESSES_FULL = "processes_full_v1"
@@ -46,6 +48,7 @@ object PanelProtocol {
         FEATURE_LOOP_MEDIA,
         FEATURE_AUDIO_MIXER,
         FEATURE_AI_USAGE,
+        FEATURE_PC_CONTEXT,
         FEATURE_FOREGROUND_PRESENTS,
         FEATURE_PROCESSES_FULL,
     )
@@ -118,6 +121,7 @@ enum class PanelMessageType(val wireValue: String) {
     LOOP_MEDIA_CHUNK("loop_media.chunk"),
     AUDIO_MIXER_STATE("audio_mixer.state"),
     AI_USAGE_STATE("ai_usage.state"),
+    PC_CONTEXT_STATE("pc_context.state"),
     ;
 
     companion object {

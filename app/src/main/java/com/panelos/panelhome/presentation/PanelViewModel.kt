@@ -98,6 +98,10 @@ class PanelViewModel(
     fun requestTerminateProcess(key: String) { session?.requestTerminateProcess(key) }
     fun dismissTermination() { session?.dismissTermination() }
     fun setUiTouchActive(active: Boolean) { session?.setUiTouchActive(active) }
+    fun pageShown(key: String?, pages: Set<String>, switchable: Boolean) { session?.pageShown(key, pages, switchable) }
+    fun setScreenOn(on: Boolean) { session?.setScreenOn(on) }
+    fun acceptPagePrompt() { session?.acceptPagePrompt() }
+    fun dismissPagePrompt() { session?.dismissPagePrompt() }
     fun markNoticesSeen() { session?.markNoticesSeen() }
     fun dismissNoticeBanner() { session?.dismissNoticeBanner() }
     fun permissionShown(requestId: String) { session?.permissionShown(requestId) }
