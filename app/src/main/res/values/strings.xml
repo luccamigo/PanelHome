@@ -79,6 +79,10 @@
     <string name="homelab_ci_running">Testes rodando</string>
     <string name="homelab_ci_none">Nenhum teste rodou ainda</string>
     <string name="homelab_ci_unavailable">O GitHub não respondeu, ou o repositório não é público</string>
+    <string name="home_card_media">Mídia</string>
+    <string name="home_card_position">%1$s, cartão %2$d de %3$d</string>
+    <string name="home_usage_renewed">renovada</string>
+    <string name="home_usage_used">%1$d%%</string>
     <string name="homelab_ci_where">%1$s · %2$s</string>
     <string name="audio_master">Volume geral</string>
     <string name="audio_apps">Programas</string>

@@ -55,6 +55,7 @@ import com.panelos.panelhome.ui.ambient.rememberAmbientDateTime
 import com.panelos.panelhome.ui.components.rememberCurrentTimeMillis
 import com.panelos.panelhome.ui.components.rememberPanelDateTime
 import com.panelos.panelhome.ui.dashboard.DashboardScreen
+import com.panelos.panelhome.ui.dashboard.HomeCardData
 import com.panelos.panelhome.ui.desktop.DesktopScreen
 import com.panelos.panelhome.ui.components.SegmentedControl
 import com.panelos.panelhome.ui.home.ClockBlock
@@ -332,6 +333,14 @@ internal fun PanelApp(
                             onVolumeChange = viewModel::setVolume,
                             onVolumeChangeFinished = viewModel::finishVolumeChange,
                             onToggleVolumeMute = viewModel::toggleVolumeMute,
+                            home = HomeCardData(
+                                usage = uiState.aiUsage.usage.takeIf { layout.hasUsage },
+                                notices = integrations.takeIf { layout.hasAlerts && it.connected },
+                                homelab = uiState.homelab.state.takeIf { layout.hasHomelab },
+                                nowMillis = currentTimeMillis,
+                            ),
+                            visible = visible,
+                            onOpenPage = navigate,
                         )
                     }
                 }

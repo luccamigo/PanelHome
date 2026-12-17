@@ -78,15 +78,41 @@ internal fun MediaCard(
     onVolumeChangeFinished: (Int) -> Unit,
     onToggleVolumeMute: () -> Unit,
     modifier: Modifier = Modifier,
+) = VolumeFooterCard(volume, volumeEnabled, onVolumeChange, onVolumeChangeFinished, onToggleVolumeMute, modifier) {
+    MediaCardBody(media, onPrevious, onPlayPause, onNext, it)
+}
+
+/** The frame of the big card: [body] gets all the room above the volume, which never moves. */
+@Composable
+internal fun VolumeFooterCard(
+    volume: VolumeState,
+    volumeEnabled: Boolean,
+    onVolumeChange: (Int) -> Unit,
+    onVolumeChangeFinished: (Int) -> Unit,
+    onToggleVolumeMute: () -> Unit,
+    modifier: Modifier = Modifier,
+    body: @Composable (Modifier) -> Unit,
+) {
+    val shape = RoundedCornerShape(PanelRadius.banner)
+    Column(modifier.clip(shape).background(PanelSurface, shape).border(1.dp, PanelHairline, shape)) {
+        body(Modifier.weight(1f).fillMaxWidth())
+        Box(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 24.dp)) {
+            VolumeControl(volume, volumeEnabled, onVolumeChange, onVolumeChangeFinished, onToggleVolumeMute)
+        }
+    }
+}
+
+@Composable
+internal fun MediaCardBody(
+    media: MediaState,
+    onPrevious: () -> Unit,
+    onPlayPause: () -> Unit,
+    onNext: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val track = media.track
-    val shape = RoundedCornerShape(PanelRadius.banner)
     Column(
-        modifier = modifier
-            .clip(shape)
-            .background(PanelSurface, shape)
-            .border(1.dp, PanelHairline, shape)
-            .padding(24.dp),
+        modifier.padding(start = 24.dp, top = 24.dp, end = 24.dp, bottom = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -118,7 +144,6 @@ internal fun MediaCard(
         Box(Modifier.weight(1f, fill = true))
         MediaControls(media, onPrevious, onPlayPause, onNext, Modifier.fillMaxWidth())
         Box(Modifier.weight(1f, fill = true))
-        VolumeControl(volume, volumeEnabled, onVolumeChange, onVolumeChangeFinished, onToggleVolumeMute)
     }
 }
 

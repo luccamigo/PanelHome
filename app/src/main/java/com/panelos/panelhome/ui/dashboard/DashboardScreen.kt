@@ -34,8 +34,10 @@ import com.panelos.panelhome.ui.components.FpsCard
 import com.panelos.panelhome.ui.components.FpsSummaryStyle
 import com.panelos.panelhome.ui.components.IdleMediaCard
 import com.panelos.panelhome.ui.components.MediaCard
+import com.panelos.panelhome.ui.components.MediaCardBody
 import com.panelos.panelhome.ui.components.MetricCard
 import com.panelos.panelhome.ui.components.MetricCardContent
+import com.panelos.panelhome.ui.components.VolumeFooterCard
 import com.panelos.panelhome.ui.components.formatMemoryUsage
 import com.panelos.panelhome.ui.components.hasMedia
 import com.panelos.panelhome.ui.components.hasVramCapacity
@@ -53,13 +55,13 @@ internal const val HIGH_LOAD_PERCENT = 90.0
 internal const val HIGH_LOAD_HOLD_MILLIS = 10_000L
 
 /**
- * The Painel, in one of two structures: with media, the big media card on the
- * left and a 2x3 grid on the right; without, four metric cards, the FPS (or
- * idle media) row and a volume line. The FPS card is simply absent when the PC
- * offers none, and the page reflows around it.
+ * The Painel, in one of two structures: with media or any other of the
+ * [homeCards], the big card on the left and a 2x3 grid on the right; without,
+ * four metric cards, the FPS (or idle media) row and a volume line. The FPS
+ * card is simply absent when the PC offers none, and the page reflows around it.
  */
 @Composable
-fun DashboardScreen(
+internal fun DashboardScreen(
     data: PanelData,
     monitoring: MonitoringState,
     fps: FpsState,
@@ -74,6 +76,9 @@ fun DashboardScreen(
     onVolumeChangeFinished: (Int) -> Unit,
     onToggleVolumeMute: () -> Unit,
     modifier: Modifier = Modifier,
+    home: HomeCardData = HomeCardData(),
+    visible: Boolean = true,
+    onOpenPage: (String) -> Unit = {},
 ) {
     val connected = connectionStatus == ConnectionStatus.CONNECTED
     val volumeEnabled = isVolumeControlEnabled(connectionStatus, data.volume)
@@ -84,6 +89,7 @@ fun DashboardScreen(
     val cards = rememberPanelMetrics(data, monitoring)
     val showFps = fps != FpsState.Unavailable
     val media = hasMedia(data.media)
+    val slot = homeCards(media, home)
 
     BoxWithConstraints(
         modifier.fillMaxSize().padding(horizontal = PanelSpacing.page).padding(top = PanelSpacing.sm, bottom = PanelSpacing.lg),
@@ -114,13 +120,16 @@ fun DashboardScreen(
                         )
                     }
                 }
-            } else if (media) {
+            } else if (slot.isNotEmpty()) {
                 Row(body, horizontalArrangement = Arrangement.spacedBy(PanelSpacing.cardGap)) {
-                    MediaCard(
-                        data.media, onPreviousTrack, onPlayPause, onNextTrack, data.volume, volumeEnabled,
-                        onVolumeChange, onVolumeChangeFinished, onToggleVolumeMute,
+                    VolumeFooterCard(
+                        data.volume, volumeEnabled, onVolumeChange, onVolumeChangeFinished, onToggleVolumeMute,
                         Modifier.width(372.dp).fillMaxHeight(),
-                    )
+                    ) { room ->
+                        HomeCardPager(slot, home, playing = media && data.media.isPlaying, visible, onOpenPage, room) {
+                            MediaCardBody(data.media, onPreviousTrack, onPlayPause, onNextTrack, Modifier.fillMaxSize())
+                        }
+                    }
                     Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(PanelSpacing.cardGap)) {
                         val cell = Modifier.weight(1f).fillMaxHeight()
                         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(PanelSpacing.cardGap)) {

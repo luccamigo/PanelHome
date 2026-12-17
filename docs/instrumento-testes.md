@@ -26,7 +26,7 @@ para uma pasta de evidências, use também -PpanelScreenshotDir=<pasta> ao grava
 As imagens são 1280×800, quadro de 960×600 dp; a fonte do JVM pode diferir da
 Roboto do tablet. Não substituem testes de reprodução, desempenho ou TalkBack.
 
-Cobertura: Painel com/sem faixa tocando, FPS indisponível/sem app/medindo/zero,
+Cobertura: Painel com/sem faixa tocando, cartão rotativo (Mídia, Uso, Avisos, Homelab), FPS indisponível/sem app/medindo/zero,
 temperatura presente/ausente, conexão/desconexão/conectando, Atalhos e estados
 de tecla, Computador e reflow, Processos, Avisos vazios/preenchidos/desligados,
 recebimento/erro de mídia, HUD limpo/revelado, tempo de ocultação e swipe.
@@ -39,6 +39,8 @@ recebimento/erro de mídia, HUD limpo/revelado, tempo de ocultação e swipe.
    Conferir Processos dentro de Computador e Configurações/Ambiente no ⋮.
 3. Reproduzir e pausar uma faixa no PC: conferir cartão grande à esquerda,
    controles e volume; fechar a sessão de mídia: conferir reflow do Painel.
+   Com Uso, Avisos ou Homelab preenchidos, arrastar o cartão para cima e para baixo,
+   tocar nele para abrir a página e esperar 15 segundos sem toque para ele trocar.
 4. Com a integração de telemetria do mantenedor, conferir fonte ausente (sem cartão
    FPS), fonte presente sem app (cartão vazio), medindo (app, taxa e gráfico)
    e zero real. O rótulo apres./s informa taxa de apresentações, não garante

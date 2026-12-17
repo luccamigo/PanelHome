@@ -44,7 +44,7 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 
-private const val ALMOST_FULL_PERCENT = 90
+internal const val ALMOST_FULL_PERCENT = 90
 
 /** One card per tool: how much of each window is used, when it renews and how old the reading is. */
 @Composable
@@ -137,7 +137,7 @@ private fun sessions(count: Int): String =
     if (count == 0) stringResource(R.string.usage_no_sessions) else pluralStringResource(R.plurals.usage_sessions, count, count)
 
 @Composable
-private fun windowName(minutes: Int): String = when {
+internal fun windowName(minutes: Int): String = when {
     minutes % 1440 == 0 -> pluralStringResource(R.plurals.usage_window_days, minutes / 1440, minutes / 1440)
     minutes % 60 == 0 -> pluralStringResource(R.plurals.usage_window_hours, minutes / 60, minutes / 60)
     else -> stringResource(R.string.usage_window_minutes, minutes)

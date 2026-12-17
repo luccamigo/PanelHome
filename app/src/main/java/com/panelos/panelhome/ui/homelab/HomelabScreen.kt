@@ -30,6 +30,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.panelos.panelhome.R
 import com.panelos.panelhome.domain.model.ConnectionStatus
+import com.panelos.panelhome.domain.protocol.HomelabAlert
 import com.panelos.panelhome.domain.protocol.HomelabCi
 import com.panelos.panelhome.domain.protocol.HomelabCiStatus
 import com.panelos.panelhome.domain.protocol.HomelabContainer
@@ -120,14 +121,7 @@ private fun Server(server: HomelabServer, nowMillis: Long) {
         alerts == null -> Hint(stringResource(R.string.homelab_alerts_unknown))
         alerts.isEmpty() -> Hint(stringResource(R.string.homelab_no_alerts))
         else -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            alerts.forEach { alert ->
-                val color = when (alert.severity) {
-                    HomelabSeverity.CRITICAL -> PanelError
-                    HomelabSeverity.WARNING -> PanelWarning
-                    HomelabSeverity.INFO -> PanelAccent
-                }
-                DotRow(color) { Text(alert.message, style = PanelType.value, color = color) }
-            }
+            alerts.forEach { Alert(it) }
         }
     }
     if (server.containers.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -138,7 +132,17 @@ private fun Server(server: HomelabServer, nowMillis: Long) {
 }
 
 @Composable
-private fun Container(container: HomelabContainer) {
+internal fun Alert(alert: HomelabAlert, maxLines: Int = Int.MAX_VALUE) {
+    val color = when (alert.severity) {
+        HomelabSeverity.CRITICAL -> PanelError
+        HomelabSeverity.WARNING -> PanelWarning
+        HomelabSeverity.INFO -> PanelAccent
+    }
+    DotRow(color) { Text(alert.message, style = PanelType.value, color = color, maxLines = maxLines, overflow = TextOverflow.Ellipsis) }
+}
+
+@Composable
+internal fun Container(container: HomelabContainer) {
     val (color, label) = when (container.state) {
         HomelabContainerState.PROBLEM -> PanelError to R.string.homelab_problem
         HomelabContainerState.STOPPED -> PanelOutline to R.string.homelab_stopped
@@ -153,14 +157,7 @@ private fun Container(container: HomelabContainer) {
 
 @Composable
 private fun Repository(ci: HomelabCi, nowMillis: Long) {
-    val (color, label) = when (ci.status) {
-        HomelabCiStatus.WAITING -> PanelOutline to R.string.homelab_ci_waiting
-        HomelabCiStatus.PASSED -> PanelGood to R.string.homelab_ci_passed
-        HomelabCiStatus.FAILED -> PanelError to R.string.homelab_ci_failed
-        HomelabCiStatus.RUNNING -> PanelAccent to R.string.homelab_ci_running
-        HomelabCiStatus.NONE -> PanelOutline to R.string.homelab_ci_none
-        HomelabCiStatus.UNAVAILABLE -> PanelOutline to R.string.homelab_ci_unavailable
-    }
+    val (color, label) = ciLook(ci.status)
     DotRow(color) {
         Column(Modifier.weight(1f)) {
             Text(ci.repository, style = PanelType.value, color = PanelText, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -172,9 +169,18 @@ private fun Repository(ci: HomelabCi, nowMillis: Long) {
     }
 }
 
+internal fun ciLook(status: HomelabCiStatus): Pair<Color, Int> = when (status) {
+    HomelabCiStatus.WAITING -> PanelOutline to R.string.homelab_ci_waiting
+    HomelabCiStatus.PASSED -> PanelGood to R.string.homelab_ci_passed
+    HomelabCiStatus.FAILED -> PanelError to R.string.homelab_ci_failed
+    HomelabCiStatus.RUNNING -> PanelAccent to R.string.homelab_ci_running
+    HomelabCiStatus.NONE -> PanelOutline to R.string.homelab_ci_none
+    HomelabCiStatus.UNAVAILABLE -> PanelOutline to R.string.homelab_ci_unavailable
+}
+
 /** The color only repeats what the text beside it says. */
 @Composable
-private fun DotRow(color: Color, content: @Composable RowScope.() -> Unit) = Row(
+internal fun DotRow(color: Color, content: @Composable RowScope.() -> Unit) = Row(
     Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
     horizontalArrangement = Arrangement.spacedBy(12.dp),
 ) {

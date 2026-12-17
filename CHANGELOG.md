@@ -21,6 +21,8 @@ Formato simples, em português. A versão segue `vMAJOR.MINOR.PATCH`.
 - Botão em Configurações para prender o tablet no PanelOS, com a fixação de tela do próprio Android.
 - Página Homelab no tablet: containers e alertas do Zelador pela rede Tailscale e testes de até 3 repositórios
   públicos do GitHub. Só leitura, ligada no Control Center com um token de papel Leitor.
+- Cartão rotativo no Painel do tablet: Mídia, Uso, Avisos e Homelab no mesmo espaço. Arraste para cima ou para
+  baixo, ou espere 15 segundos. Cartões vazios são pulados e, com música tocando, ele fica em Mídia.
 - Leve deslocamento das páginas do tablet a cada 4 minutos, contra marcas na tela.
 
 ### Corrigido
