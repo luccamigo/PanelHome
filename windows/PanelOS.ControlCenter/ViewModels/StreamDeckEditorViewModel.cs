@@ -37,7 +37,11 @@ public sealed record StreamDeckSummary(
 }
 
 /// <summary>One choice of "open with the program"; a null file name is "none".</summary>
-public sealed record PageProgramOption(string? FileName, string Text);
+public sealed record PageProgramOption(string? FileName, string Text)
+{
+    /// <summary>What a screen reader says for the item.</summary>
+    public override string ToString() => Text;
+}
 
 /// <summary>
 /// What "Testar ação" is doing right now. The result is shown beside the

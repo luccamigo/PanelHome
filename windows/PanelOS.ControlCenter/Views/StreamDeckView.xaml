@@ -244,11 +244,16 @@
                                       SelectedItem="{Binding PageProgram, Mode=TwoWay}"
                                       IsSynchronizedWithCurrentItem="False"
                                       DropDownOpened="OnProgramsOpened"
-                                      DisplayMemberPath="Text"
                                       ToolTip="{res:Loc StreamDeckProgramTooltip}"
                                       AutomationProperties.Name="{res:Loc StreamDeckProgramLabel}"
                                       IsEnabled="{Binding CanEdit}"
-                                      Width="210" />
+                                      Width="210">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding Text}" TextTrimming="CharacterEllipsis" />
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
                             <Button Content="{res:Loc StreamDeckProgramBrowse}"
                                     Command="{Binding BrowseProgramCommand}"
                                     Style="{StaticResource PanelToolbarButton}"
