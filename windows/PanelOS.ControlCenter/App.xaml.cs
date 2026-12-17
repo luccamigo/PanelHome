@@ -108,6 +108,7 @@ public partial class App : Application
             new StreamDeckEditorServices
             {
                 ApplicationPicker = new ApplicationPickerService(),
+                OpenPrograms = new OpenPrograms(),
                 IconPicker = new IconFilePicker(),
                 IconImporter = new IconImporter(iconCache),
                 Confirmation = new ConfirmationService(),

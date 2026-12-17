@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using PanelOS.ControlCenter.Mvvm;
+using PanelOS.ControlCenter.Services;
 using PanelOS.Windows.StreamDeck;
 using Strings = PanelOS.ControlCenter.Resources.ControlCenterStrings;
 
@@ -34,6 +35,9 @@ public sealed record StreamDeckSummary(
     private static string Plural(int count, string singular, string plural) =>
         Strings.Format(count == 1 ? singular : plural, count);
 }
+
+/// <summary>One choice of "open with the program"; a null file name is "none".</summary>
+public sealed record PageProgramOption(string? FileName, string Text);
 
 /// <summary>
 /// What "Testar ação" is doing right now. The result is shown beside the
@@ -132,6 +136,9 @@ public sealed class StreamDeckEditorViewModel : ObservableObject
         DeletePageCommand = new RelayCommand(
             DeletePage,
             () => CanEdit && Pages.Count > 1);
+        BrowseProgramCommand = new RelayCommand(
+            BrowseProgram,
+            () => CanEdit && _selectedPage is not null && _services.ApplicationPicker is not null);
     }
 
     public AsyncRelayCommand SaveCommand { get; }
@@ -166,6 +173,9 @@ public sealed class StreamDeckEditorViewModel : ObservableObject
     public RelayCommand DuplicatePageCommand { get; }
 
     public RelayCommand DeletePageCommand { get; }
+
+    /// <summary>Picks the program of the page from disk, for one that is not open now.</summary>
+    public RelayCommand BrowseProgramCommand { get; }
 
     /// <summary>Raised when the persisted configuration changes.</summary>
     public event EventHandler? SummaryChanged;
@@ -264,6 +274,7 @@ public sealed class StreamDeckEditorViewModel : ObservableObject
             OnPropertyChanged(nameof(PageName));
             OnPropertyChanged(nameof(Rows));
             OnPropertyChanged(nameof(Columns));
+            RebuildProgramOptions([]);
             RebuildCells();
             RaiseCommandStates();
         }
@@ -287,6 +298,28 @@ public sealed class StreamDeckEditorViewModel : ObservableObject
             MarkDirty();
         }
     }
+
+    /// <summary>"None", the program this page already has and the ones open now.</summary>
+    public ObservableCollection<PageProgramOption> ProgramOptions { get; } = [];
+
+    /// <summary>Program that makes the tablet open the page being edited.</summary>
+    public PageProgramOption? PageProgram
+    {
+        get => ProgramOptions.FirstOrDefault(option => SameProgram(option.FileName, _selectedPage?.Program));
+        set
+        {
+            // The combo box writes null while its list is being rebuilt.
+            if (value is null || _isSwitchingSelection)
+            {
+                return;
+            }
+
+            LinkProgram(value.FileName);
+        }
+    }
+
+    /// <summary>Lists the open programs again; the view calls it when the list drops down.</summary>
+    public void RefreshPrograms() => RebuildProgramOptions(_services.OpenPrograms?.List() ?? []);
 
     public StreamDeckCellViewModel? SelectedCell
     {
@@ -645,6 +678,76 @@ public sealed class StreamDeckEditorViewModel : ObservableObject
         MarkDirty();
     }
 
+    private void BrowseProgram()
+    {
+        if (_services.ApplicationPicker?.PickApplication() is not { } pick || _selectedPage is null)
+        {
+            return;
+        }
+
+        // The picker also offers scripts, and a script never owns the window in front.
+        if (!pick.ExecutablePath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+        {
+            StatusMessage = Strings.Get("StreamDeckProgramNotExe");
+            return;
+        }
+
+        LinkProgram(Path.GetFileName(pick.ExecutablePath));
+    }
+
+    private void LinkProgram(string? fileName)
+    {
+        if (_selectedPage is not { } page || !CanEdit || SameProgram(page.Program, fileName))
+        {
+            return;
+        }
+
+        // One program opens one page, so choosing it here takes it from the other.
+        var previous = fileName is null
+            ? null
+            : Pages.FirstOrDefault(other => other != page && SameProgram(other.Program, fileName));
+        if (previous is not null)
+        {
+            previous.Program = null;
+        }
+
+        page.Program = fileName;
+        RebuildProgramOptions([]);
+        MarkDirty();
+        if (previous is not null)
+        {
+            StatusMessage = Strings.Format("StreamDeckProgramMovedFormat", fileName!, previous.Name);
+        }
+    }
+
+    private void RebuildProgramOptions(IReadOnlyList<OpenProgram> open)
+    {
+        _isSwitchingSelection = true;
+        try
+        {
+            ProgramOptions.Clear();
+            ProgramOptions.Add(new(null, Strings.Get("StreamDeckProgramNone")));
+            if (_selectedPage?.Program is { } current && !open.Any(program => SameProgram(program.FileName, current)))
+            {
+                ProgramOptions.Add(new(current, current));
+            }
+
+            foreach (var program in open)
+            {
+                ProgramOptions.Add(new(program.FileName, $"{program.DisplayName} ({program.FileName})"));
+            }
+        }
+        finally
+        {
+            _isSwitchingSelection = false;
+        }
+
+        OnPropertyChanged(nameof(PageProgram));
+    }
+
+    private static bool SameProgram(string? left, string? right) =>
+        string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
+
     private static StreamDeckPage CreatePage(string name) => new()
     {
         Id = StreamDeckCloner.NewPageId(),
@@ -832,6 +935,7 @@ public sealed class StreamDeckEditorViewModel : ObservableObject
         OnPropertyChanged(nameof(PageName));
         OnPropertyChanged(nameof(Rows));
         OnPropertyChanged(nameof(Columns));
+        RebuildProgramOptions([]);
         RebuildCells();
     }
 
@@ -879,6 +983,7 @@ public sealed class StreamDeckEditorViewModel : ObservableObject
         OnPropertyChanged(nameof(PageName));
         OnPropertyChanged(nameof(Rows));
         OnPropertyChanged(nameof(Columns));
+        RebuildProgramOptions([]);
         RebuildCells();
         RaiseCommandStates();
     }
@@ -986,6 +1091,7 @@ public sealed class StreamDeckEditorViewModel : ObservableObject
         AddPageCommand.RaiseCanExecuteChanged();
         DuplicatePageCommand.RaiseCanExecuteChanged();
         DeletePageCommand.RaiseCanExecuteChanged();
+        BrowseProgramCommand.RaiseCanExecuteChanged();
     }
 
     private void ReportFailure(Exception exception) =>

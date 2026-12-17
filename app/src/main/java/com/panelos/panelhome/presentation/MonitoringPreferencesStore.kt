@@ -21,6 +21,7 @@ internal class MonitoringPreferencesStore(context: Context) {
         openOnCall = preferences.getBoolean("open_on_call", true),
         openOnNotice = preferences.getBoolean("open_on_notice", true),
         openOnUsage = preferences.getBoolean("open_on_usage", true),
+        openOnProgram = preferences.getBoolean("open_on_program", true),
     )
 
     fun write(value: MonitoringPreferences) {
@@ -31,6 +32,7 @@ internal class MonitoringPreferencesStore(context: Context) {
             .putBoolean("notices_on_desktop", value.noticesOnDesktop).putBoolean("permission_sound", value.permissionSound)
             .putBoolean("audio_page", value.audioPage).putBoolean("usage_page", value.usagePage)
             .putBoolean("open_on_game", value.openOnGame).putBoolean("open_on_call", value.openOnCall)
-            .putBoolean("open_on_notice", value.openOnNotice).putBoolean("open_on_usage", value.openOnUsage).apply()
+            .putBoolean("open_on_notice", value.openOnNotice).putBoolean("open_on_usage", value.openOnUsage)
+            .putBoolean("open_on_program", value.openOnProgram).apply()
     }
 }

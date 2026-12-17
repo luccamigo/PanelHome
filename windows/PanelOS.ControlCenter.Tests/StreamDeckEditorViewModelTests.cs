@@ -565,6 +565,64 @@ public sealed class StreamDeckEditorViewModelTests
         Assert.IsTrue(viewModel.IsDirty);
     }
 
+    [TestMethod]
+    public async Task LinkingAProgramIsSavedWithThePageAndSurvivesReload()
+    {
+        var (viewModel, store, _) = await CreateLoadedAsync(new()
+        {
+            OpenPrograms = new FakeOpenPrograms(new OpenProgram("Code.exe", "Visual Studio Code")),
+        });
+        Assert.IsNull(viewModel.PageProgram!.FileName);
+        Assert.IsFalse(viewModel.IsDirty);
+
+        viewModel.RefreshPrograms();
+        Assert.AreEqual(2, viewModel.ProgramOptions.Count);
+        viewModel.PageProgram = viewModel.ProgramOptions[1];
+        Assert.IsTrue(viewModel.IsDirty);
+        await viewModel.SaveCommand.ExecuteAsync(CancellationToken.None);
+        Assert.AreEqual("Code.exe", store.Configuration.Profiles[0].Pages[0].Program);
+
+        await viewModel.LoadAsync(CancellationToken.None);
+        Assert.AreEqual("Code.exe", viewModel.PageProgram!.FileName);
+        viewModel.PageProgram = viewModel.ProgramOptions[0];
+        Assert.IsNull(viewModel.SelectedPage!.Program);
+    }
+
+    [TestMethod]
+    public async Task AProgramBelongsToOnePageOnly()
+    {
+        var picker = new FakeApplicationPicker { Result = new(@"C:\Apps\Code.exe", "Code") };
+        var (viewModel, _, _) = await CreateLoadedAsync(new() { ApplicationPicker = picker });
+        viewModel.BrowseProgramCommand.Execute(null);
+        var first = viewModel.SelectedPage!;
+        Assert.AreEqual("Code.exe", first.Program);
+
+        viewModel.DuplicatePageCommand.Execute(null);
+        Assert.IsNull(viewModel.SelectedPage!.Program);
+        viewModel.BrowseProgramCommand.Execute(null);
+        Assert.AreEqual("Code.exe", viewModel.SelectedPage!.Program);
+        Assert.IsNull(first.Program);
+        StringAssert.Contains(viewModel.StatusMessage!, first.Name);
+
+        picker.Result = new(@"C:\Apps\backup.ps1", "backup");
+        viewModel.BrowseProgramCommand.Execute(null);
+        Assert.AreEqual("Code.exe", viewModel.SelectedPage!.Program);
+    }
+
+    [TestMethod]
+    public void AProgramIsAFileNameNotAPath()
+    {
+        var configuration = StreamDeckDefaults.CreateConfiguration();
+        configuration.Profiles[0].Pages[0].Program = "Code.exe";
+        Assert.IsTrue(StreamDeckValidator.Validate(configuration).IsValid);
+        configuration.Profiles[0].Pages[0].Program = @"C:\Code.exe";
+        Assert.IsFalse(StreamDeckValidator.Validate(configuration).IsValid);
+    }
+
+    [TestMethod]
+    public void TheRealListOfOpenProgramsDoesNotFail() =>
+        Assert.IsTrue(new OpenPrograms().List().All(program => program.FileName.EndsWith(".exe", StringComparison.Ordinal)));
+
     private static async Task<(
         StreamDeckEditorViewModel ViewModel,
         InMemoryStreamDeckConfigurationStore Store,

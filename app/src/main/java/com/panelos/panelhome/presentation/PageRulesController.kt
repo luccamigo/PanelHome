@@ -5,17 +5,19 @@ import com.panelos.panelhome.domain.protocol.AiUsageStatus
 import com.panelos.panelhome.domain.protocol.AiUsageTool
 
 /**
- * Situations that open a page by themselves, the most urgent first. A [brief] one has no
+ * Situations that open a page by themselves, the most urgent first. [pageKey] is null when the
+ * page depends on the situation: each program has its own Atalhos page. A [brief] one has no
  * end of its own (a notice, a quota that stays high for days), so its page stays for a minute.
  */
-enum class PageRule(val pageKey: String, val brief: Boolean) {
+enum class PageRule(val pageKey: String?, val brief: Boolean) {
     CALL("audio", false),
     NOTICE("notices", true),
     USAGE("usage", true),
     GAME("computer", false),
+    PROGRAM(null, false),
 }
 
-data class PageRulePrompt(val rule: PageRule, val detail: String, val secondsLeft: Int)
+data class PageRulePrompt(val rule: PageRule, val pageKey: String, val detail: String, val secondsLeft: Int)
 
 /** A page the screen must go to now. [rule] is null on the way back. */
 data class PageJump(val id: Long, val pageKey: String, val rule: PageRule?)
@@ -31,7 +33,8 @@ internal class PageRulesController(
     private val now: () -> Long,
     private val onChanged: (PageRulesState) -> Unit,
 ) {
-    private class Situation(val tokens: Set<String>, val detail: String = "")
+    private class Situation(val tokens: Set<String>, val detail: String = "", val pageKey: String = "")
+    private class Opened(val at: Long, val pageKey: String)
 
     private var state = PageRulesState()
     private var page: String? = null
@@ -45,10 +48,12 @@ internal class PageRulesController(
     /** Page to return to, set while [opened] is not empty. */
     private var origin: String? = null
     /** Rules that opened a page and are not over, with when they did. The last one is on screen. */
-    private val opened = LinkedHashMap<PageRule, Long>()
+    private val opened = LinkedHashMap<PageRule, Opened>()
     /** What was already shown or refused, so each occurrence asks once. */
     private val handled = PageRule.entries.associateWith { emptySet<String>() }.toMutableMap()
     private var situations = emptyMap<PageRule, Situation>()
+    /** Programs come and go with every window change, so a refusal outlives the situation. */
+    private val refusedPrograms = mutableMapOf<String, Long>()
 
     /** [key] is null when the carousel is not on screen; [switchable] is false under something the user opened. */
     fun pageShown(key: String?, pages: Set<String>, switchable: Boolean) {
@@ -70,6 +75,7 @@ internal class PageRulesController(
     fun dismiss() {
         val rule = state.prompt?.rule ?: return
         handled[rule] = situations[rule]?.tokens.orEmpty()
+        if (rule == PageRule.PROGRAM) handled.getValue(rule).forEach { refusedPrograms[it] = now() }
         publish(state.copy(prompt = null))
     }
 
@@ -103,7 +109,7 @@ internal class PageRulesController(
         opened.keys.removeAll { it != top && isOver(it, at) }
         if (!isOver(top, at) || at - lastTouch < PROMPT_MILLIS) return false
         opened.remove(top)
-        val target = opened.keys.lastOrNull()?.pageKey ?: origin
+        val target = opened.entries.lastOrNull()?.let { (rule, it) -> situations[rule]?.pageKey?.ifEmpty { null } ?: it.pageKey } ?: origin
         if (opened.isEmpty()) origin = null
         if (target == null || target == page || target !in available) return false
         jump(target, null, at)
@@ -111,11 +117,11 @@ internal class PageRulesController(
     }
 
     private fun isOver(rule: PageRule, at: Long): Boolean =
-        if (rule.brief) at - opened.getValue(rule) >= BRIEF_MILLIS else situations[rule]?.tokens?.isEmpty() == true
+        if (rule.brief) at - opened.getValue(rule).at >= BRIEF_MILLIS else situations[rule]?.tokens?.isEmpty() == true
 
     private fun ask(current: String, at: Long, touched: Boolean) {
         // Already there: nothing to open, and nothing to return from.
-        pending().filter { it.pageKey == current }.forEach { handled[it] = situations.getValue(it).tokens }
+        pending().filter { situations.getValue(it).pageKey == current }.forEach { handled[it] = situations.getValue(it).tokens }
         val waiting = pending().filterNot { it.brief && opened.keys.lastOrNull()?.brief == true }
         val shown = state.prompt?.rule?.takeIf { it in waiting }
         val rule = shown ?: waiting.firstOrNull()
@@ -126,20 +132,23 @@ internal class PageRulesController(
         if (shown == null || touched) promptSince = at
         val left = PROMPT_MILLIS - (at - promptSince)
         if (left <= 0) open(rule)
-        else publish(state.copy(prompt = PageRulePrompt(rule, situations.getValue(rule).detail, ((left + 999) / 1_000).toInt())))
+        else situations.getValue(rule).let {
+            publish(state.copy(prompt = PageRulePrompt(rule, it.pageKey, it.detail, ((left + 999) / 1_000).toInt())))
+        }
     }
 
     private fun pending() = PageRule.entries.filter { (situations[it]?.tokens.orEmpty() - handled.getValue(it)).isNotEmpty() }
 
     private fun open(rule: PageRule) {
         val at = now()
+        val key = situations[rule]?.pageKey?.ifEmpty { null } ?: return
         if (opened.isEmpty()) origin = page
         // A game and a call found together ask once: the other one becomes the page to return to.
-        pending().filter { it != rule && !it.brief }.forEach { opened[it] = at; handled[it] = situations.getValue(it).tokens }
+        pending().filter { it != rule && !it.brief }.forEach { opened[it] = Opened(at, situations.getValue(it).pageKey); handled[it] = situations.getValue(it).tokens }
         handled[rule] = situations[rule]?.tokens.orEmpty()
         opened.remove(rule)
-        opened[rule] = at
-        jump(rule.pageKey, rule, at)
+        opened[rule] = Opened(at, key)
+        jump(key, rule, at)
     }
 
     private fun jump(key: String, rule: PageRule?, at: Long) {
@@ -160,14 +169,17 @@ internal class PageRulesController(
             PageRule.NOTICE -> preferences.openOnNotice
             PageRule.USAGE -> preferences.openOnUsage
             PageRule.GAME -> preferences.openOnGame
+            PageRule.PROGRAM -> preferences.openOnProgram
         }
-        if (!on || rule.pageKey !in available) return NONE
+        if (!on || (rule.pageKey != null && rule.pageKey !in available)) return NONE
+        val key = rule.pageKey.orEmpty()
         return when (rule) {
-            PageRule.CALL -> ui.pcContext.named { it.call }
-            PageRule.GAME -> ui.pcContext.named { it.game }
+            PageRule.CALL -> ui.pcContext.named(key) { it.call }
+            PageRule.GAME -> ui.pcContext.named(key) { it.game }
+            PageRule.PROGRAM -> program(ui.pcContext, at)
             PageRule.NOTICE -> ui.integrations.history
                 .firstOrNull { it.notice.level in IMPORTANT_LEVELS && at - it.receivedAt < BRIEF_MILLIS }
-                ?.let { Situation(setOf("notice"), it.notice.title) } ?: NONE
+                ?.let { Situation(setOf("notice"), it.notice.title, key) } ?: NONE
             PageRule.USAGE -> {
                 if (!ui.aiUsage.negotiated) return NONE
                 val over = (ui.aiUsage.usage ?: return null).tools.filter { it.status == AiUsageStatus.READY }.flatMap { tool ->
@@ -175,14 +187,23 @@ internal class PageRulesController(
                 }
                 val worst = over.maxByOrNull { it.second.usedPercent } ?: return NONE
                 val name = if (worst.first == AiUsageTool.CODEX) "Codex" else "Claude Code"
-                Situation(over.mapTo(mutableSetOf()) { "${it.first}:${it.second.minutes}" }, "$name, ${worst.second.usedPercent}% usado")
+                Situation(over.mapTo(mutableSetOf()) { "${it.first}:${it.second.minutes}" }, "$name, ${worst.second.usedPercent}% usado", key)
             }
         }
     }
 
-    private fun PcContextUiState.named(name: (com.panelos.panelhome.domain.protocol.PcContextStateMessage) -> String?): Situation? {
+    private fun program(context: PcContextUiState, at: Long): Situation? {
+        if (!context.negotiated) return NONE
+        val state = context.state ?: return null
+        val page = state.page?.takeIf { it in available } ?: return NONE
+        refusedPrograms.values.removeAll { at - it >= REFUSAL_MILLIS }
+        if (page in refusedPrograms) handled[PageRule.PROGRAM] = handled.getValue(PageRule.PROGRAM) + page
+        return Situation(setOf(page), state.program.orEmpty(), page)
+    }
+
+    private fun PcContextUiState.named(key: String, name: (com.panelos.panelhome.domain.protocol.PcContextStateMessage) -> String?): Situation? {
         if (!negotiated) return NONE
-        return name(state ?: return null)?.let { Situation(setOf(it), it) } ?: NONE
+        return name(state ?: return null)?.let { Situation(setOf(it), it, key) } ?: NONE
     }
 
     private fun publish(next: PageRulesState) {
@@ -194,6 +215,7 @@ internal class PageRulesController(
     companion object {
         const val PROMPT_MILLIS = 5_000L
         const val BRIEF_MILLIS = 60_000L
+        const val REFUSAL_MILLIS = 30 * 60_000L
         private const val JUMP_EXPIRES_MILLIS = 2_000L
         private const val USAGE_LIMIT_PERCENT = 90
         private val IMPORTANT_LEVELS = setOf("warning", "error")

@@ -55,6 +55,8 @@ public static class StreamDeckCloner
 
         AssignNewIds(copy);
         copy.Name = name ?? page.Name;
+        // Two pages of one profile cannot both open with the same program.
+        copy.Program = null;
         return copy;
     }
 

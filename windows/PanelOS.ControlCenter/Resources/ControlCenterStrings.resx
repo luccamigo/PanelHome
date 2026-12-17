@@ -300,6 +300,12 @@
   <data name="StreamDeckSelectButton" xml:space="preserve"><value>Selecione um slot do preview para criar ou editar um botão.</value></data>
   <data name="StreamDeckNewProfile" xml:space="preserve"><value>Novo perfil</value></data>
   <data name="StreamDeckNewPage" xml:space="preserve"><value>Nova página</value></data>
+  <data name="StreamDeckProgramLabel" xml:space="preserve"><value>Abrir com o programa</value></data>
+  <data name="StreamDeckProgramTooltip" xml:space="preserve"><value>O tablet abre esta página quando o programa vem para a frente no PC.</value></data>
+  <data name="StreamDeckProgramNone" xml:space="preserve"><value>Nenhum</value></data>
+  <data name="StreamDeckProgramBrowse" xml:space="preserve"><value>Procurar…</value></data>
+  <data name="StreamDeckProgramNotExe" xml:space="preserve"><value>Escolha um programa (.exe). Um script não abre página.</value></data>
+  <data name="StreamDeckProgramMovedFormat" xml:space="preserve"><value>{0} estava na página {1} e passou para esta.</value></data>
   <data name="StreamDeckNewButton" xml:space="preserve"><value>Novo botão</value></data>
   <data name="StreamDeckFirstPage" xml:space="preserve"><value>Principal</value></data>
   <data name="StreamDeckCopySuffixFormat" xml:space="preserve"><value>{0} (cópia)</value></data>

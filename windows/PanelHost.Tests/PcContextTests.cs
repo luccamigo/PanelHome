@@ -1,6 +1,7 @@
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using PanelHost.Protocol;
 using PanelHost.Services;
+using PanelOS.Windows.StreamDeck;
 using Harness = PanelHost.Tests.StreamDeckSessionTests.StreamDeckHarness;
 
 namespace PanelHost.Tests;
@@ -83,6 +84,46 @@ public sealed class PcContextTests
         foreach (var program in new[] { Cs2, @"C:\x\GLaSSIST.exe", @"C:\x\python.exe", "OpenAI.Codex_2p2nqsd0c76g0" })
             _source.InUse.Add(new(program, DateTimeOffset.UtcNow.AddHours(-1)));
         Assert.IsNull(Read().Call);
+    }
+
+    private sealed class Clock : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = DateTimeOffset.UtcNow;
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    [TestMethod]
+    public void The_page_of_a_program_survives_a_look_at_another_window()
+    {
+        var clock = new Clock();
+        var page = new StreamDeckPage { Id = "page-code", Program = "code.EXE" };
+        var service = new PcContextService(_source, clock, () => [new() { Id = "page-1" }, page]);
+        var state = service.Read();
+        Assert.AreEqual("page-code", state.Page);
+        Assert.AreEqual("Code", state.Program);
+        _source.Front = 1;
+        clock.Now += TimeSpan.FromSeconds(5);
+        Assert.AreEqual("page-code", service.Read().Page);
+        clock.Now += TimeSpan.FromSeconds(5);
+        state = service.Read();
+        Assert.IsNull(state.Page);
+        Assert.IsNull(state.Program);
+        Assert.AreEqual("cs2", state.Game);
+    }
+
+    [TestMethod]
+    public void Closing_the_program_or_unlinking_the_page_ends_it_at_once()
+    {
+        var page = new StreamDeckPage { Id = "page-code", Program = "Code.exe" };
+        var service = new PcContextService(_source, pages: () => [page]);
+        Assert.AreEqual("page-code", service.Read().Page);
+        page.Program = null;
+        Assert.IsNull(service.Read().Page);
+        page.Program = "Code.exe";
+        Assert.AreEqual("page-code", service.Read().Page);
+        _source.Front = 1;
+        _source.Running.Remove(2);
+        Assert.IsNull(service.Read().Page);
     }
 
     [TestMethod]

@@ -46,7 +46,7 @@ class PageRulePromptScreenTest {
                 Box(Modifier.size(960.dp, 600.dp).background(PanelBackground)) {
                     PanelHomePager(HomeLayout(2, hasComputer = true, hasAlerts = true, hasAudio = true, hasUsage = true),
                         ConnectionStatus.CONNECTED, {}, {}) { _, _ -> }
-                    PageRulePromptCard(PageRulePrompt(PageRule.GAME, "Counter-Strike 2", 4), "Computador",
+                    PageRulePromptCard(PageRulePrompt(PageRule.GAME, "computer", "Counter-Strike 2", 4), "Computador",
                         { pressed += "ficar" }, { pressed += "ir" },
                         Modifier.align(Alignment.BottomCenter).padding(bottom = PanelSize.navBar + 12.dp))
                 }

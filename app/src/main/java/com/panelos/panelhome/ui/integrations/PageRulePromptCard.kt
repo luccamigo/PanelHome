@@ -47,5 +47,6 @@ private fun promptTitle(prompt: PageRulePrompt): String = when (prompt.rule) {
     PageRule.GAME -> "Jogo aberto: ${prompt.detail}"
     PageRule.CALL -> "Chamada em andamento: ${prompt.detail}"
     PageRule.NOTICE -> "Aviso importante: ${prompt.detail}"
+    PageRule.PROGRAM -> "Programa em uso: ${prompt.detail}"
     PageRule.USAGE -> "Limite de IA quase no fim: ${prompt.detail}"
 }

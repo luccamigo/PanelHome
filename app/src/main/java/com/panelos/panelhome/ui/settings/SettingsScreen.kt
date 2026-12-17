@@ -165,6 +165,10 @@ internal fun SettingsScreen(
                             SettingSwitchRow("Limite de IA: ir para Uso", "Codex ou Claude Code acima de 90%. Volta depois de um minuto.",
                                 monitoring.preferences.openOnUsage,
                                 { onMonitoringPreferences(monitoring.preferences.copy(openOnUsage = it)) })
+                            Separator()
+                            SettingSwitchRow("Programa em uso: ir para Atalhos", "Abre a página que você ligou ao programa no Control Center.",
+                                monitoring.preferences.openOnProgram,
+                                { onMonitoringPreferences(monitoring.preferences.copy(openOnProgram = it)) })
                         }
                     }
                 }

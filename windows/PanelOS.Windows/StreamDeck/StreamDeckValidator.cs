@@ -153,6 +153,12 @@ public static class StreamDeckValidator
             errors.Add($"PÃ¡gina {page.Id} excede o limite de nome.");
         }
 
+        if (page.Program is { } program &&
+            (string.IsNullOrWhiteSpace(program) || program.Length > MaximumNameLength || program.IndexOfAny(['\\', '/']) >= 0))
+        {
+            errors.Add($"Página {page.Id} tem um programa inválido.");
+        }
+
         if (page.Buttons.Count > page.Rows * page.Columns ||
             page.Buttons.Count > MaximumRows * MaximumColumns)
         {

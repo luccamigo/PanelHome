@@ -235,7 +235,13 @@ internal static class PanelHostApplication
             journalPath: PanelOSPaths.OpenMicrophonesFile));
 
         services.AddSingleton(_ => new AiUsageService(AiUsageSources.ForCurrentUser()));
-        services.AddSingleton(_ => new PcContextService(new WindowsPcContextSource()));
+        services.AddSingleton(provider =>
+        {
+            var streamDeck = provider.GetRequiredService<PanelHostStreamDeck>().Service;
+            return new PcContextService(
+                new WindowsPcContextSource(),
+                pages: () => streamDeck.Snapshot.Configuration.FindActiveProfile()?.Pages ?? []);
+        });
 
         services.AddSingleton<IPanelTransport>(provider =>
             options.Transport == PanelHostTransportKind.Usb

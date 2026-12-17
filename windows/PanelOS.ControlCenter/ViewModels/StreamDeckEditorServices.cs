@@ -12,6 +12,8 @@ public sealed record StreamDeckEditorServices
 {
     public IApplicationPicker? ApplicationPicker { get; init; }
 
+    public IOpenPrograms? OpenPrograms { get; init; }
+
     public IIconFilePicker? IconPicker { get; init; }
 
     public IIconImporter? IconImporter { get; init; }

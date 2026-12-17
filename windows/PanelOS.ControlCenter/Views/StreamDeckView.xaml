@@ -235,6 +235,26 @@
                                       MinWidth="72" />
                         </StackPanel>
 
+                        <StackPanel Orientation="Horizontal" Margin="0,0,18,4">
+                            <TextBlock Text="{res:Loc StreamDeckProgramLabel}"
+                                       Style="{StaticResource PanelMutedText}"
+                                       VerticalAlignment="Center"
+                                       Margin="0,0,8,0" />
+                            <ComboBox ItemsSource="{Binding ProgramOptions}"
+                                      SelectedItem="{Binding PageProgram, Mode=TwoWay}"
+                                      IsSynchronizedWithCurrentItem="False"
+                                      DropDownOpened="OnProgramsOpened"
+                                      DisplayMemberPath="Text"
+                                      ToolTip="{res:Loc StreamDeckProgramTooltip}"
+                                      AutomationProperties.Name="{res:Loc StreamDeckProgramLabel}"
+                                      IsEnabled="{Binding CanEdit}"
+                                      Width="210" />
+                            <Button Content="{res:Loc StreamDeckProgramBrowse}"
+                                    Command="{Binding BrowseProgramCommand}"
+                                    Style="{StaticResource PanelToolbarButton}"
+                                    Margin="6,0,0,0" />
+                        </StackPanel>
+
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
                             <Button Content="{res:Loc ActionNewFeminine}"
                                     Command="{Binding AddPageCommand}"

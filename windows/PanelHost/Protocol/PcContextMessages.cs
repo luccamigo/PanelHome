@@ -17,6 +17,16 @@ public sealed record PcContextStateMessage
     [JsonPropertyName("call")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Call { get; init; }
+
+    /// <summary>Id of the Atalhos page linked to the program in front; absent without one.</summary>
+    [JsonPropertyName("page")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Page { get; init; }
+
+    /// <summary>Name of that program; present exactly when <see cref="Page"/> is.</summary>
+    [JsonPropertyName("program")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Program { get; init; }
 }
 
 public static class PcContextProtocolLimits

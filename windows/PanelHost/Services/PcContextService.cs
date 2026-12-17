@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using Microsoft.Win32;
 using Microsoft.Win32.SafeHandles;
 using PanelHost.Protocol;
+using PanelOS.Windows.StreamDeck;
 
 namespace PanelHost.Services;
 
@@ -23,12 +24,19 @@ internal interface IPcContextSource
 }
 
 /// <summary>
-/// Says whether a game is open and whether a call is going on. It reads only the path of the
+/// Says whether a game is open, whether a call is going on and which Atalhos page goes with
+/// the program in front. It reads only the path of the
 /// program in front and what Windows already records for the user: never a window title,
 /// a command line or the memory of another process.
 /// </summary>
-internal sealed class PcContextService(IPcContextSource source, TimeProvider? clock = null)
+internal sealed class PcContextService(
+    IPcContextSource source,
+    TimeProvider? clock = null,
+    Func<IReadOnlyList<StreamDeckPage>>? pages = null)
 {
+    /// <summary>A look at another window is shorter than this, and does not end the program's turn.</summary>
+    internal static readonly TimeSpan ProgramGrace = TimeSpan.FromSeconds(10);
+
     /// <summary>A voice message or a dictation is over before this; a call is not.</summary>
     internal static readonly TimeSpan CallAfter = TimeSpan.FromSeconds(10);
 
@@ -51,23 +59,48 @@ internal sealed class PcContextService(IPcContextSource source, TimeProvider? cl
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
     private readonly object _gate = new();
     private ForegroundProgram? _game;
+    private ForegroundProgram? _program;
+    private DateTimeOffset _programSeen;
 
     internal PcContextStateMessage Read()
     {
         lock (_gate)
         {
-            return new() { Game = Game(), Call = Call() };
+            var front = source.Foreground();
+            var page = Page(front);
+            return new()
+            {
+                Game = Game(front), Call = Call(),
+                Page = page?.Id, Program = page is null ? null : Clip(source.TitleOf(_program!.Path)),
+            };
         }
     }
 
     /// <summary>A game counts once it came to the front, and until it closes: alt-tab does not end it.</summary>
-    private string? Game()
+    private string? Game(ForegroundProgram? front)
     {
-        var front = source.Foreground();
         if (front is not null && front != _game && !IsLauncher(front.Path) && source.Games().Contains(front.Path)) _game = front;
         if (_game is not null && !string.Equals(source.PathOf(_game.Pid), _game.Path, StringComparison.OrdinalIgnoreCase)) _game = null;
         return _game is null ? null : Clip(source.TitleOf(_game.Path));
     }
+
+    private StreamDeckPage? Page(ForegroundProgram? front)
+    {
+        var now = _clock.GetUtcNow();
+        if (front is not null && PageOf(front) is not null)
+        {
+            _program = front;
+            _programSeen = now;
+        }
+        if (_program is null) return null;
+        if (now - _programSeen >= ProgramGrace || !string.Equals(source.PathOf(_program.Pid), _program.Path, StringComparison.OrdinalIgnoreCase))
+            _program = null;
+        // Looked up every time, so a page that was unlinked or deleted stops at once.
+        return _program is null ? null : PageOf(_program);
+    }
+
+    private StreamDeckPage? PageOf(ForegroundProgram program) => pages?.Invoke().FirstOrDefault(
+        page => string.Equals(page.Program, Path.GetFileName(program.Path), StringComparison.OrdinalIgnoreCase));
 
     private string? Call()
     {
@@ -97,7 +130,7 @@ internal sealed class WindowsPcContextSource : IPcContextSource
     private const string MicrophoneKey = @"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone";
     private const uint QueryLimitedInformation = 0x1000;
 
-    private (string Path, string Title) _title = ("", "");
+    private readonly Dictionary<string, string> _titles = new(StringComparer.OrdinalIgnoreCase);
 
     public ForegroundProgram? Foreground()
     {
@@ -141,7 +174,7 @@ internal sealed class WindowsPcContextSource : IPcContextSource
 
     public string TitleOf(string path)
     {
-        if (_title.Path == path) return _title.Title;
+        if (_titles.TryGetValue(path, out var known)) return known;
         var title = Path.GetFileNameWithoutExtension(path);
         try
         {
@@ -149,7 +182,7 @@ internal sealed class WindowsPcContextSource : IPcContextSource
             title = new[] { info.ProductName, info.FileDescription }.FirstOrDefault(text => !string.IsNullOrWhiteSpace(text))?.Trim() ?? title;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-        _title = (path, title);
+        _titles[path] = title;
         return title;
     }
 

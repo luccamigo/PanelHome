@@ -89,6 +89,11 @@ internal sealed class FakeApplicationPicker : IApplicationPicker
     }
 }
 
+internal sealed class FakeOpenPrograms(params OpenProgram[] programs) : IOpenPrograms
+{
+    public IReadOnlyList<OpenProgram> List() => programs;
+}
+
 internal sealed class FakeIconFilePicker : IIconFilePicker
 {
     public string? Result { get; set; }

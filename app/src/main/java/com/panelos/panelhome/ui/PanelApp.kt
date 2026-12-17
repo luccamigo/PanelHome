@@ -364,7 +364,7 @@ internal fun PanelApp(
                     onOpenNotices = { navigate("notices") }, onNavigate = navigate)
             }
             uiState.pageRules.prompt?.let { prompt ->
-                PageRulePromptCard(prompt, pageNames[prompt.rule.pageKey].orEmpty(), viewModel::dismissPagePrompt, viewModel::acceptPagePrompt,
+                PageRulePromptCard(prompt, pageNames[prompt.pageKey].orEmpty(), viewModel::dismissPagePrompt, viewModel::acceptPagePrompt,
                     Modifier.align(Alignment.BottomCenter).padding(bottom = PanelSize.navBar + 12.dp, start = 16.dp, end = 16.dp))
             }
             AnimatedVisibility(integrations.permission != null && integrations.permissionsAvailable,

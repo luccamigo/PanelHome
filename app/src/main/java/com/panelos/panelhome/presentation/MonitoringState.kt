@@ -18,6 +18,7 @@ data class MonitoringPreferences(
     val openOnCall: Boolean = true,
     val openOnNotice: Boolean = true,
     val openOnUsage: Boolean = true,
+    val openOnProgram: Boolean = true,
 )
 
 data class TelemetrySample(

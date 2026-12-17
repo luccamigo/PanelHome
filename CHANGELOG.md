@@ -14,6 +14,8 @@ Formato simples, em português. A versão segue `vMAJOR.MINOR.PATCH`.
   do Claude Code é ligada e desligada por um botão no Control Center.
 - Troca automática de página: jogo aberto leva a Computador, chamada a Áudio, aviso importante a Avisos
   e cota de IA acima de 90% a Uso. Avisa 5 segundos antes, volta sozinho e cada situação pode ser desligada.
+- Página de Atalhos ligada a um programa: escolha o programa em Stream Deck no Control Center, e o tablet
+  abre a página quando ele vem para a frente no PC.
 
 ### Corrigido
 

@@ -18,7 +18,7 @@ class PageRulesControllerTest {
     private var now = 1_000_000L
     private var rules = PageRulesState()
     private val controller = PageRulesController({ now }) { rules = it }
-    private val pages = setOf("home", "games", "computer", "notices", "audio", "usage")
+    private val pages = setOf("home", "games", "code", "computer", "notices", "audio", "usage")
     private var page = "home"
     private var ui = PanelUiState(
         mode = PanelMode.DASHBOARD, panelData = MockPanelData.initial, connectionStatus = ConnectionStatus.CONNECTED,
@@ -40,6 +40,10 @@ class PageRulesControllerTest {
     }
 
     private fun pc(game: String? = null, call: String? = null) { ui = ui.copy(pcContext = PcContextUiState(true, PcContextStateMessage(game, call))) }
+    /** The Atalhos page "games" or "code", linked to a program in front. */
+    private fun program(page: String?, game: String? = null) {
+        ui = ui.copy(pcContext = PcContextUiState(true, PcContextStateMessage(game, page = page, program = page?.let { "$it.exe" })))
+    }
     private fun touch(active: Boolean) { ui = ui.copy(integrations = ui.integrations.copy(touchActive = active)) }
     private fun prefer(change: MonitoringPreferences.() -> MonitoringPreferences) {
         ui = ui.copy(monitoring = ui.monitoring.copy(preferences = ui.monitoring.preferences.change()))
@@ -58,7 +62,7 @@ class PageRulesControllerTest {
         show("games")
         pc(game = "cs2")
         run(1)
-        assertEquals(PageRulePrompt(PageRule.GAME, "cs2", 5), rules.prompt)
+        assertEquals(PageRulePrompt(PageRule.GAME, "computer", "cs2", 5), rules.prompt)
         assertEquals("games", page)
         run(5)
         assertEquals("computer", page)
@@ -211,6 +215,53 @@ class PageRulesControllerTest {
         assertNull(rules.prompt)
         pc(); run(10)
         assertEquals("computer", page)
+    }
+
+    @Test
+    fun aProgramOpensItsOwnPageAndGoesBackWhenItLeavesTheFront() {
+        program("code"); run(1)
+        assertEquals(PageRulePrompt(PageRule.PROGRAM, "code", "code.exe", 5), rules.prompt)
+        run(5)
+        assertEquals("code", page)
+        program("games"); run(6)
+        assertEquals("games", page)
+        program(null); run(1)
+        assertEquals("home", page)
+    }
+
+    @Test
+    fun aRefusedProgramDoesNotAskAtEveryWindowChange() {
+        program("code"); run(1)
+        controller.dismiss()
+        repeat(5) { program(null); run(12); program("code"); run(12) }
+        assertNull(rules.prompt)
+        assertEquals("home", page)
+        program("games"); run(1)
+        assertEquals("games", rules.prompt?.pageKey)
+        program(null); run(30 * 60)
+        program("code"); run(6)
+        assertEquals("code", page)
+    }
+
+    @Test
+    fun aProgramUsedDuringAGameReturnsToTheGame() {
+        program(null, game = "cs2"); run(6)
+        program("code", game = "cs2"); run(6)
+        assertEquals("code", page)
+        program(null, game = "cs2"); run(1)
+        assertEquals("computer", page)
+        program(null); run(1)
+        assertEquals("home", page)
+    }
+
+    @Test
+    fun aDeletedPageOrARuleTurnedOffIsIgnored() {
+        program("gone"); run(10)
+        assertEquals("home", page)
+        prefer { copy(openOnProgram = false) }
+        program("code"); run(10)
+        assertNull(rules.prompt)
+        assertEquals("home", page)
     }
 
     @Test

@@ -81,6 +81,13 @@ public sealed class StreamDeckPage
 
     public int Columns { get; set; } = DefaultColumns;
 
+    /// <summary>
+    /// File name of the program this page goes with, such as <c>Code.exe</c>; the tablet opens
+    /// the page when that program comes to the front. Only the name, because an update of the
+    /// program often changes its folder. Null when the page goes with none.
+    /// </summary>
+    public string? Program { get; set; }
+
     public List<StreamDeckButton> Buttons { get; set; } = [];
 
     public StreamDeckButton? FindButtonAt(int row, int column) =>
