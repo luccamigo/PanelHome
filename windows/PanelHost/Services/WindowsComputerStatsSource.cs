@@ -9,6 +9,8 @@ namespace PanelHost.Services;
 
 internal sealed class WindowsComputerStatsSource : IComputerStatsSource
 {
+    private readonly ProcessIdentityCache _identities = new();
+
     public IReadOnlyList<NetworkCounter> ReadNetwork()
     {
         try
@@ -39,29 +41,32 @@ internal sealed class WindowsComputerStatsSource : IComputerStatsSource
     /// Same source as the Task Manager: one NtQuerySystemInformation snapshot gives CPU time and private working set
     /// for every process, including the ones whose handle cannot be opened. Handles are only used for owner/protection.
     /// </summary>
-    private static IReadOnlyList<ProcessCounter> ReadProcessesFromSnapshot(IReadOnlyList<KernelProcess> snapshot)
+    private IReadOnlyList<ProcessCounter> ReadProcessesFromSnapshot(IReadOnlyList<KernelProcess> snapshot)
     {
-        var counters = new List<ProcessCounter>(snapshot.Count);
-        using var current = Process.GetCurrentProcess();
         using var identity = WindowsIdentity.GetCurrent();
-        foreach (var entry in snapshot)
-        {
-            var owner = "unknown";
-            var isProtected = true;
-            try
-            {
-                using var process = Process.GetProcessById(entry.Pid);
-                owner = ReadOwner(process, identity.User, current.SessionId);
-                isProtected = owner != "current_user" || IsProtected(process, entry.Name);
-            }
-            catch (ArgumentException) { continue; } // exited since the snapshot
-            catch (Exception error) when (error is InvalidOperationException or Win32Exception or UnauthorizedAccessException or System.Security.SecurityException) { }
-            counters.Add(new(entry.Name, entry.Pid, entry.StartTicks, entry.CpuSeconds, entry.PrivateWorkingSetBytes, owner, isProtected));
-        }
-        return counters;
+        using var current = Process.GetCurrentProcess();
+        var user = identity.User;
+        var session = current.SessionId;
+        var identities = _identities.Read(snapshot, entry => Identify(entry, user, session));
+        return snapshot.Select((entry, index) => new ProcessCounter(entry.Name, entry.Pid, entry.StartTicks, entry.CpuSeconds,
+            entry.PrivateWorkingSetBytes, identities[index].Owner, identities[index].Protected)).ToArray();
     }
 
-    internal sealed record KernelProcess(int Pid, string Name, long? StartTicks, double CpuSeconds, long PrivateWorkingSetBytes);
+    /// <summary>Opening handles and tokens is the slow part, so it runs once per process (see <see cref="ProcessIdentityCache"/>).</summary>
+    private static ProcessIdentity Identify(KernelProcess entry, SecurityIdentifier? user, int session)
+    {
+        try
+        {
+            using var handle = OpenProcess(0x1000 /* PROCESS_QUERY_LIMITED_INFORMATION */, false, (uint)entry.Pid);
+            if (handle.IsInvalid) return ProcessIdentity.Unknown;
+            var owner = ReadOwner(handle, user, entry.SessionId == session);
+            return new(owner, owner != "current_user" || IsProtected(entry.Pid, entry.Name));
+        }
+        catch (Exception error) when (error is InvalidOperationException or Win32Exception or UnauthorizedAccessException or System.Security.SecurityException)
+        { return ProcessIdentity.Unknown; }
+    }
+
+    internal sealed record KernelProcess(int Pid, string Name, long? StartTicks, double CpuSeconds, long PrivateWorkingSetBytes, int SessionId = 0);
 
     // SYSTEM_PROCESS_INFORMATION, 64-bit layout.
     internal static IReadOnlyList<KernelProcess>? ReadKernelSnapshot()
@@ -92,7 +97,7 @@ internal sealed class WindowsComputerStatsSource : IComputerStatsSource
                         if (text.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) text = text[..^4];
                         var name = pid == 4 ? "System" : text.Length == 0 ? $"PID {pid}" : CleanName(text);
                         long? start = created > 0 && created < 2_650_467_743_990_000_000L ? DateTime.FromFileTimeUtc(created).Ticks : null;
-                        result.Add(new(pid, name, start, cpu100ns / 1e7, Math.Max(0, privateWs)));
+                        result.Add(new(pid, name, start, cpu100ns / 1e7, Math.Max(0, privateWs), Marshal.ReadInt32(at, 100)));
                     }
                     if (next == 0) break;
                     offset += next;
@@ -130,8 +135,8 @@ internal sealed class WindowsComputerStatsSource : IComputerStatsSource
                     memory = ReadMemoryBytes(process);
                     var start = process.StartTime.ToUniversalTime().Ticks;
                     var cpu = process.TotalProcessorTime.TotalSeconds;
-                    var owner = ReadOwner(process, identity.User, current.SessionId);
-                    var isProtected = owner != "current_user" || IsProtected(process, name);
+                    var owner = ReadOwner(process.SafeHandle, identity.User, process.SessionId == current.SessionId);
+                    var isProtected = owner != "current_user" || IsProtected(process.Id, name);
                     counters.Add(new(name, process.Id, start, cpu, memory, owner, isProtected));
                 }
                 catch (InvalidOperationException) { /* Process exited between enumeration and reading. */ }
@@ -183,9 +188,9 @@ internal sealed class WindowsComputerStatsSource : IComputerStatsSource
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetProcessMemoryInfo(SafeProcessHandle process, ref ProcessMemoryCountersEx2 counters, uint size);
 
-    internal static string ReadOwner(Process process, SecurityIdentifier? currentUser, int currentSession)
+    internal static string ReadOwner(SafeProcessHandle process, SecurityIdentifier? currentUser, bool sameSession)
     {
-        if (!OpenProcessToken(process.SafeHandle, 0x0008, out var token)) return "unknown";
+        if (!OpenProcessToken(process, 0x0008, out var token)) return "unknown";
         using (token)
         using (var identity = new WindowsIdentity(token.DangerousGetHandle()))
         {
@@ -193,14 +198,14 @@ internal sealed class WindowsComputerStatsSource : IComputerStatsSource
             if (owner is null) return "unknown";
             if (owner.IsWellKnown(WellKnownSidType.LocalSystemSid) || owner.IsWellKnown(WellKnownSidType.LocalServiceSid) ||
                 owner.IsWellKnown(WellKnownSidType.NetworkServiceSid)) return "system";
-            return currentUser is not null && owner.Equals(currentUser) && process.SessionId == currentSession ? "current_user" : "other_user";
+            return currentUser is not null && owner.Equals(currentUser) && sameSession ? "current_user" : "other_user";
         }
     }
 
-    internal static bool IsProtected(Process process, string name)
+    internal static bool IsProtected(int pid, string name)
     {
-        if (process.Id == Environment.ProcessId || process.Id <= 4 || ProcessProtectionPolicy.IsProtectedName(name)) return true;
-        using var target = WindowsProcessTerminationTargets.Open(process.Id, allowTerminate: false);
+        if (pid == Environment.ProcessId || pid <= 4 || ProcessProtectionPolicy.IsProtectedName(name)) return true;
+        using var target = WindowsProcessTerminationTargets.Open(pid, allowTerminate: false);
         return target is null || !ProcessTerminationService.Allowed(target.Facts);
     }
 
@@ -211,4 +216,38 @@ internal sealed class WindowsComputerStatsSource : IComputerStatsSource
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool OpenProcessToken(SafeProcessHandle process, uint desiredAccess, out SafeAccessTokenHandle token);
 
+}
+
+internal readonly record struct ProcessIdentity(string Owner, bool Protected)
+{
+    internal static readonly ProcessIdentity Unknown = new("unknown", true);
+}
+
+/// <summary>
+/// Remembers who owns each running process. Owner and protection do not change while a process lives, and reading them
+/// for every process on every tick held the telemetry loop for seconds on a busy computer. Only the list on the tablet
+/// uses this: ending a process always checks the live process again.
+/// </summary>
+internal sealed class ProcessIdentityCache
+{
+    private Dictionary<(int, long), ProcessIdentity> _known = [];
+
+    internal IReadOnlyList<ProcessIdentity> Read(IReadOnlyList<WindowsComputerStatsSource.KernelProcess> snapshot,
+        Func<WindowsComputerStatsSource.KernelProcess, ProcessIdentity> identify)
+    {
+        // Rebuilt each time, so closed processes leave and a reused PID (other start time) is read again.
+        var next = new Dictionary<(int, long), ProcessIdentity>(snapshot.Count);
+        var result = new ProcessIdentity[snapshot.Count];
+        for (var i = 0; i < snapshot.Count; i++)
+        {
+            var entry = snapshot[i];
+            if (entry.StartTicks is not long start) { result[i] = identify(entry); continue; }
+            if (!_known.TryGetValue((entry.Pid, start), out var identity)) identity = identify(entry);
+            // A process that could not be opened yet may open later; asking again is cheap.
+            if (identity != ProcessIdentity.Unknown) next[(entry.Pid, start)] = identity;
+            result[i] = identity;
+        }
+        _known = next;
+        return result;
+    }
 }

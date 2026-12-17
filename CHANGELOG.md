@@ -16,6 +16,8 @@ Formato simples, em português. A versão segue `vMAJOR.MINOR.PATCH`.
 ### Corrigido
 
 - Identificador COM de `IMMDeviceCollection`, que impedia listar os dispositivos de áudio do Windows.
+- Queda da conexão do tablet com o PC ocupado: a lista de processos consultava de novo o dono de cada
+  programa a cada leitura e segurava o envio de dados por vários segundos. Agora consulta uma vez por programa.
 
 ## Como preencher
 

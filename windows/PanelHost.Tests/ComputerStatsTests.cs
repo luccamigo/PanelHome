@@ -88,6 +88,33 @@ public sealed class ComputerStatsTests
     }
 
     [TestMethod]
+    public void Process_owner_is_read_once_per_process_and_again_for_a_reused_pid_or_an_unreadable_one()
+    {
+        var cache = new ProcessIdentityCache();
+        var asked = new List<int>();
+        ProcessIdentity Identify(WindowsComputerStatsSource.KernelProcess p)
+        {
+            asked.Add(p.Pid);
+            return p.Pid == 30 ? ProcessIdentity.Unknown : new("current_user", p.Pid == 20);
+        }
+        WindowsComputerStatsSource.KernelProcess P(int pid, long start) => new(pid, "p", start, 0, 1);
+        cache.Read([P(10, 1), P(20, 1), P(30, 1)], Identify);
+        CollectionAssert.AreEqual(new[] { 10, 20, 30 }, asked);
+        asked.Clear();
+        var second = cache.Read([P(10, 1), P(20, 1), P(30, 1)], Identify);
+        CollectionAssert.AreEqual(new[] { 30 }, asked, "only the unreadable process is asked again");
+        Assert.IsFalse(second[0].Protected);
+        Assert.IsTrue(second[1].Protected);
+        Assert.IsTrue(second[2].Protected);
+        asked.Clear();
+        cache.Read([P(10, 2)], Identify);
+        CollectionAssert.AreEqual(new[] { 10 }, asked, "a reused pid is another process");
+        asked.Clear();
+        cache.Read([P(20, 1)], Identify);
+        CollectionAssert.AreEqual(new[] { 20 }, asked, "closed processes leave the cache");
+    }
+
+    [TestMethod]
     public void Processes_sort_top_fifteen_group_and_keep_unreadable_values_absent()
     {
         var sampler = new ProcessRateSampler(1);
