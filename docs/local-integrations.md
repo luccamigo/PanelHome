@@ -70,7 +70,7 @@ Referência de contrato: [hooks oficiais](https://code.claude.com/docs/en/hooks#
 
 ## Processos
 
-A lista é só leitura até a revisão. O interruptor de encerramento vem desligado e indisponível nesta entrega.
-A lista conservadora está em `ProcessProtectionPolicy.cs`; não retirar nomes sem revisão. O app OpenBot e os helpers dele (nome `OpenBot*`, `cua-driver` e qualquer processo nas pastas `OpenBot` de Programs, AppData e Program Files, como os runtimes dos agentes) também são protegidos. Mesmo após liberação,
+O interruptor de encerramento vem desligado a cada início do PanelHost, só liga com o PanelHost sem elevação e cada mudança vai para o log.
+A lista conservadora está em `ProcessProtectionPolicy.cs`; não retirar nomes sem revisão. O app OpenBot e os helpers dele (nome `OpenBot*`, `cua-driver` e qualquer processo nas pastas `OpenBot` de Programs, AppData e Program Files, como os runtimes dos agentes) também são protegidos. Com o interruptor ligado,
 o PC revalida tudo no mesmo handle e encerra um único processo, nunca árvore. O tablet não recebe caminho/linha de comando.
-Não houve encerramento real nem instalação no Claude nesta rodada; testes usam alvos em memória e arquivos TEMP.
+Os testes usam alvos em memória e um processo descartável criado pelo próprio teste.

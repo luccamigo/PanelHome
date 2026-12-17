@@ -72,7 +72,10 @@ internal sealed class LocalIntegrationService : IAsyncDisposable
                     case "status": break;
                     case "processes.configure":
                         if (_termination is null || request.Enabled is not bool enabled) return Result(error: "invalid_request");
+                        // Elevated, the host could end processes the review never considered.
+                        if (enabled && _isElevated()) return Result(error: "requires_unelevated");
                         if (!_termination.SetEnabled(enabled)) return Result(error: "review_required");
+                        _log.LogInformation("Process termination switch enabled={Enabled}", enabled);
                         break;
                     case "configure":
                         if (request.Port is int port && !LocalIntegrationSettingsStore.ValidPort(port)) return Result(error: "invalid_port");

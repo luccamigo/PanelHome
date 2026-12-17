@@ -194,6 +194,7 @@ public sealed class IntegrationsViewModel : ObservableObject
         {
             null => "Configuração recebida pelo PanelHost.",
             "review_required" => "Aguardando revisão de segurança.",
+            "requires_unelevated" => "O PanelHost está aberto como administrador. Abra-o sem isso para permitir.",
             "disabled" => "Os avisos estão desligados ou falta a chave.",
             "tablet_disconnected" => "O tablet não está conectado.",
             "invalid_port" => "Escolha uma porta entre 1024 e 65535.",

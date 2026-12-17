@@ -90,17 +90,17 @@ Mesmos comandos sequenciais e exclusões da primeira janela, sobre o código com
 - Control Center: `dotnet test PanelOS.ControlCenter.Tests`, 341 aprovados, 0 falhas.
 - Correção na janela: colisão de assinatura JVM em `FakeServiceSession` e `using System.IO` no teste WPF.
 
-## B3: encerrar processo pelo tablet (gate desligado nesta entrega)
+## B3: encerrar processo pelo tablet
 
 - Comando `processes.terminate {requestId, pid, startTimeUtcTicks}`; resposta `processes.terminate_result`
   com `disabled|invalid_request|gone|denied|protected|terminated`. O tablet nunca envia caminho.
 - O botão só existe com `terminateEnabled=true` no snapshot, lista não agrupada, processo legível, do usuário
-  atual e não protegido. O host numa versão anterior envia `terminateEnabled=false` enquanto `Reviewed=false`,
-  então nada aparece nem é enviado nesta rodada; o texto explica que está desligado no Control Center.
+  atual e não protegido. Com o interruptor do Control Center desligado (padrão a cada início do host), o host
+  envia `terminateEnabled=false`: nada aparece nem é enviado, e o texto explica o motivo.
 - Segurar 1,2 s (linear); soltar ou andar mais de 8 dp cancela; um pedido por vez; sem resposta em 5 s ou sem
   conexão, o texto diz que nada foi confirmado e nunca afirma sucesso.
-- Limitação: o gesto de segurar não foi exercitado em aparelho nem com TalkBack (toque duplo e segurar deve
-  funcionar, não verificado). Os textos e a lógica estão cobertos por testes JVM; o botão Compose não tem teste de UI.
+- O gesto tem teste de tela em JVM (`HoldToTerminateButtonTest`). Limitação: ainda não foi exercitado em aparelho
+  nem com TalkBack (toque duplo e segurar deve funcionar, não verificado).
 
 ## Revisão do contrato 01d2ba3 (17/11/2026)
 

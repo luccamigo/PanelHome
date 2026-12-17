@@ -126,7 +126,7 @@ internal class MonitoringController(
             "terminated" -> "$name encerrado."
             "denied" -> "Não consegui encerrar $name: o Windows negou o acesso."
             "protected" -> "O PC recusou: $name é um processo protegido."
-            "gone" -> "$name já tinha fechado."
+            "gone" -> "$name já fechou ou saiu da lista. Nada foi encerrado."
             "disabled" -> "Encerrar pelo tablet está desligado no Control Center."
             else -> "O PC não aceitou o pedido para encerrar $name."
         }

@@ -44,8 +44,8 @@ campos inválidos = `invalid_message`. As preferências ficam no app. Ordem dura
    reset, indisponibilidade, PID reutilizado, agrupamento e cliente antigo. UI Android por outra frente.
 2. B2: PAN-9 usa HTTP exclusivamente 127.0.0.1 e chave; PAN-6 usa pipe próprio sem segredo (decisão da coordenação).
    Instalação do hook pelo Control Center com prévia e backup; testes só em caminhos temporários.
-3. B3: pedidos de encerramento com revalidação de identidade/dono/proteção; gate desligado.
-   Nenhuma liberação antes da revisão de segurança.
+3. B3: pedidos de encerramento com revalidação de identidade/dono/proteção. Liberado após a revisão de segurança;
+   o interruptor continua desligado por padrão.
 
 Testes sequenciais. Sem LAN/ADB/tablet/firewall, sem settings real, sem tocar PID1192, sem merge/push.
 Custos/fps e comportamento do Windows/tablet reais dependem da janela de validação posterior.
@@ -107,14 +107,14 @@ de gravar; JSON inválido/duplicado não escreve. Remoção restaura bytes origi
 se mudou/backup sumiu, remove só o comando exato PanelOS. Backups ficam guardados. Testes usam TEMP,
 nunca `~/.claude/settings.json` real. Precisa reiniciar/recarregar o Claude conforme sua versão; não foi instalado nele.
 
-## B3: encerramento atrás de revisão
+## B3: encerramento liberado, desligado por padrão
 
-`ProcessProtectionPolicy.Reviewed=false`: interruptor indisponível/desligado; admin `processes.configure`
-recusa ligar com review_required. Nenhum pedido abre processo enquanto desligado.
-Com futura revisão e ativação explícita: command processes.terminate, requestId32, pid e startTimeUtcTicks.
+`ProcessProtectionPolicy.Reviewed=true`: o interruptor do Control Center pode ser ligado. Ele fica só na memória
+do host e volta a desligado a cada início. Nenhum pedido abre processo enquanto desligado.
+Com o interruptor ligado: command processes.terminate, requestId32, pid e startTimeUtcTicks.
 Somente item não agrupado oferecido nesta conexão; host reabre handle e confere início/PID, SID/sessão,
 integridade, PPL, IsProcessCritical, imagem fora do Windows, pai do host e lista central versionada.
 Falha de leitura recusa. TerminateProcess só nesse handle, nunca árvore.
 Resposta `processes.terminate_result`: disabled, invalid_request, gone, protected, denied ou terminated. Um PID e horário de início que a última lista mostrou como protegido respondem `protected` (E1); só o que nunca foi listado, ou mudou de horário de início, responde `gone`.
 Toda tentativa passa pelo log de hora/nome/PID/resultado, sem caminho/linha de comando.
-Os testes usam alvos em memória; a API nativa de encerramento não foi executada nesta rodada.
+Os testes usam alvos em memória, e um deles encerra pelo Windows um processo descartável criado pelo próprio teste.

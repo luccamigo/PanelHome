@@ -25,6 +25,8 @@ Formato simples, em português. A versão segue `vMAJOR.MINOR.PATCH`.
   baixo, ou espere 15 segundos. Cartões vazios são pulados e, com música tocando, ele fica em Mídia.
 - Modo Desktop abre no tamanho da tela do tablet quando o monitor virtual oferece esse tamanho. Se não oferecer,
   abre no padrão, e o tablet mostra qual resolução está em uso.
+- Encerrar um processo pelo tablet, segurando o botão por 1,2 segundo. Vem desligado: ligue em Integrações no
+  Control Center. Processos do sistema, do PanelOS e do OpenBot continuam protegidos.
 - Leve deslocamento das páginas do tablet a cada 4 minutos, contra marcas na tela.
 
 ### Corrigido

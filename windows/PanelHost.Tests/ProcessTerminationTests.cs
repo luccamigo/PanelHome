@@ -10,10 +10,76 @@ public sealed class ProcessTerminationTests
     private static string Id => Guid.NewGuid().ToString("N");
 
     [TestMethod]
-    public void Gate_is_disabled_unreviewed_and_does_not_even_open_a_process()
+    public void Released_build_still_starts_off_and_does_not_open_a_process_until_the_switch_is_on()
     {
         var targets = new Targets(Safe);
         var service = new ProcessTerminationService(targets);
+        Assert.IsTrue(service.Reviewed);
+        Assert.IsFalse(service.Enabled);
+        Assert.AreEqual("disabled", service.Terminate(Id, 101, 1000, true).Result);
+        Assert.AreEqual(0, targets.Opens);
+        Assert.IsTrue(service.SetEnabled(true));
+        Assert.IsTrue(service.SetEnabled(false));
+        Assert.AreEqual("disabled", service.Terminate(Id, 101, 1000, true).Result);
+        Assert.AreEqual(0, targets.Opens);
+    }
+
+    [TestMethod]
+    public void Windows_ends_only_the_disposable_process_with_the_same_start_time()
+    {
+        // A private copy of cmd.exe waiting on its own input: outside Windows, and nobody else's process.
+        var folder = Directory.CreateTempSubdirectory("panelos-disposable-");
+        var image = Path.Combine(folder.FullName, "disposable.exe");
+        File.Copy(Path.Combine(Environment.SystemDirectory, "cmd.exe"), image);
+        using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(image)
+        {
+            UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true,
+        })!;
+        try
+        {
+            var start = process.StartTime.ToUniversalTime().Ticks;
+            var service = new ProcessTerminationService(new WindowsProcessTerminationTargets());
+            service.SetEnabled(true);
+            Assert.AreEqual("gone", service.Terminate(Id, process.Id, start + 1, true).Result);
+            Assert.IsFalse(process.HasExited);
+            Assert.AreEqual("terminated", service.Terminate(Id, process.Id, start, true).Result);
+            Assert.IsTrue(process.WaitForExit(5000));
+        }
+        finally
+        {
+            if (!process.HasExited) process.Kill();
+            process.WaitForExit(5000);
+            folder.Delete(recursive: true);
+        }
+    }
+
+    [TestMethod]
+    public async Task An_elevated_host_refuses_to_turn_the_switch_on_but_always_turns_it_off()
+    {
+        var folder = Directory.CreateTempSubdirectory("panelos-switch-");
+        try
+        {
+            var elevated = true;
+            var termination = new ProcessTerminationService(new Targets(Safe));
+            await using var service = new LocalIntegrationService(new LocalIntegrationSettingsStore(folder.FullName),
+                new LocalNoticeBroker(), isElevated: () => elevated, termination: termination);
+            Assert.AreEqual("requires_unelevated", service.Admin(new("processes.configure", Enabled: true)).Error);
+            Assert.IsFalse(termination.Enabled);
+            elevated = false;
+            Assert.IsNull(service.Admin(new("processes.configure", Enabled: true)).Error);
+            Assert.IsTrue(termination.Enabled);
+            elevated = true;
+            Assert.IsNull(service.Admin(new("processes.configure", Enabled: false)).Error);
+            Assert.IsFalse(termination.Enabled);
+        }
+        finally { folder.Delete(recursive: true); }
+    }
+
+    [TestMethod]
+    public void Unreviewed_gate_refuses_to_turn_on()
+    {
+        var targets = new Targets(Safe);
+        var service = new ProcessTerminationService(targets, reviewed: false);
         Assert.IsFalse(service.Reviewed);
         Assert.IsFalse(service.SetEnabled(true));
         Assert.AreEqual("disabled", service.Terminate(Id, 101, 1000, true).Result);

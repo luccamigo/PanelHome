@@ -71,7 +71,7 @@ class ProcessTerminationControllerTest {
             "terminated" to "node.exe encerrado.",
             "denied" to "Não consegui encerrar node.exe: o Windows negou o acesso.",
             "protected" to "O PC recusou: node.exe é um processo protegido.",
-            "gone" to "node.exe já tinha fechado.",
+            "gone" to "node.exe já fechou ou saiu da lista. Nada foi encerrado.",
         )
         expected.forEach { (result, text) ->
             sent.clear()

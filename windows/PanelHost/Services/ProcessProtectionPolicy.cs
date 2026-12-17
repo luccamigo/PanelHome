@@ -3,7 +3,8 @@ namespace PanelHost.Services;
 // Security review 2026-11-16: adding names is conservative; removing one requires a new security review.
 internal static class ProcessProtectionPolicy
 {
-    internal const bool Reviewed = false;
+    // Released after the security review; the switch itself still starts off on every run.
+    internal const bool Reviewed = true;
     internal static bool IsProtectedName(string name) => name.StartsWith("PanelOS", StringComparison.OrdinalIgnoreCase) ||
         name.StartsWith("OpenBot", StringComparison.OrdinalIgnoreCase) ||
         Names.Contains(Path.GetFileNameWithoutExtension(name));

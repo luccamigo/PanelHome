@@ -54,7 +54,7 @@ internal sealed class ProcessTerminationService(IProcessTerminationTargets targe
             else result = target.Terminate() ? "terminated" : "denied";
             return new(requestId, pid, result);
         }
-        catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException or UnauthorizedAccessException or ArgumentException)
+        catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException or UnauthorizedAccessException or ArgumentException or System.Security.SecurityException)
         { result = "denied"; return new(requestId, pid, result); }
         finally { _log.LogInformation("Process termination pid={Pid} name={Name} result={Result}", pid, name, result); }
     }
