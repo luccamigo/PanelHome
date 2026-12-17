@@ -28,13 +28,26 @@ jobs:
       - name: Install Android SDK platform
         run: sdkmanager "platforms;android-37.0" "build-tools;37.0.0"
       - name: Unit tests and shared protocol fixtures
-        run: ./gradlew testDebugUnitTest
+        shell: bash
+        run: ./gradlew testDebugUnitTest 2>&1 | tee gradle.log
       - name: Compile instrumented tests (catches stale androidTest code without an emulator)
-        run: ./gradlew compileDebugAndroidTestKotlin
+        shell: bash
+        run: ./gradlew compileDebugAndroidTestKotlin 2>&1 | tee -a gradle.log
       - name: Lint
-        run: ./gradlew lintDebug
+        shell: bash
+        run: ./gradlew lintDebug 2>&1 | tee -a gradle.log
       - name: Assemble debug APK
-        run: ./gradlew assembleDebug
+        shell: bash
+        run: ./gradlew assembleDebug 2>&1 | tee -a gradle.log
+      # O log completo exige login no GitHub; a anotacao mostra a causa na propria pagina da execucao.
+      - name: Explain the failure
+        if: failure()
+        shell: bash
+        run: |
+          text=$(grep -aE 'FAILED|What went wrong|Could not|Execution failed|Exception|Error|^e: ' gradle.log | sort -u | head -c 3500 || true)
+          text="${text:-$(tail -n 30 gradle.log)}"
+          text="${text//'%'/%25}"
+          echo "::error title=Gradle::${text//$'\n'/%0A}"
 
   dotnet:
     runs-on: windows-latest
@@ -127,7 +140,16 @@ jobs:
           profile: pixel_2
           disable-animations: true
           # Partition the suite: the Android 9 Keystore/TLS proof asserts SDK 28.
-          script: ./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.${{ matrix.api == 28 && 'class' || 'notClass' }}=com.panelos.panelhome.data.wifi.WifiApi28InstrumentedTest
+          script: ./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.${{ matrix.api == 28 && 'class' || 'notClass' }}=com.panelos.panelhome.data.wifi.WifiApi28InstrumentedTest > gradle.log 2>&1; code=$?; cat gradle.log; exit $code
+      # O log completo exige login no GitHub; a anotacao mostra a causa na propria pagina da execucao.
+      - name: Explain the failure
+        if: failure()
+        shell: bash
+        run: |
+          text=$(grep -aE 'FAILED|What went wrong|Could not|Execution failed|Exception|Error|^e: ' gradle.log | sort -u | head -c 3500 || true)
+          text="${text:-$(tail -n 30 gradle.log)}"
+          text="${text//'%'/%25}"
+          echo "::error title=Gradle::${text//$'\n'/%0A}"
 
   # PanelDisplayDriver is intentionally excluded: it needs the repository's
   # documented Windows SDK/WDK 10.0.28000 toolchain and a dedicated runner.
